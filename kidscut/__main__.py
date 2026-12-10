@@ -45,6 +45,8 @@ def main(argv: list[str] | None = None) -> int:
             capabilities = ff.capabilities(size, args.threads)
             for encoder, error in capabilities.items():
                 print(f"{encoder}: {'доступен' if error is None else error}")
+            for name, transfer in (("PQ", "smpte2084"), ("HLG", "arib-std-b67")):
+                print(f"HDR {name} → SDR: {ff.hdr_error(transfer) or 'доступно'}")
             return int(capabilities[CPU] is not None)
 
         result = render(

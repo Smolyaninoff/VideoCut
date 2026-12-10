@@ -2,6 +2,7 @@
 
 import json
 import os
+from functools import lru_cache
 from pathlib import Path
 import shutil
 import subprocess
@@ -60,6 +61,18 @@ class FFmpeg:
             "-f", demuxer, "-show_format", "-show_streams", "-of", "json", path,
         ], timeout=30))
 
+    @lru_cache(maxsize=8)
+    def hdr_error(self, transfer: str) -> str | None:
+        try:
+            self.encode(
+                "-f", "lavfi", "-i", "color=white:s=32x32,format=yuv420p10le,"
+                f"setparams=range=limited:color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc",
+                "-vf", HDR_FILTERS, "-frames:v", "1", "-f", "null", "-", timeout=20,
+            )
+        except FFmpegError as exc:
+            return f"FFmpeg не прошёл пробное преобразование HDR → SDR ({transfer}): {exc}"
+        return None
+
     def check_encoder(self, encoder: str, size: tuple[int, int], threads: int) -> None:
         width, height = size
         self.encode(
@@ -91,3 +104,14 @@ def encoder_args(encoder: str, size: tuple[int, int], threads: int) -> list[str]
     if encoder == "h264_videotoolbox":
         args += ["-allow_sw", "0"]
     return [*args, "-b:v", "4M" if size == SIZES["preview"] else "10M"]
+
+
+HDR_FILTERS = (
+    "scale=intent=perceptual:out_primaries=bt709:out_transfer=bt709:"
+    "out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+    "sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,"
+    "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,"
+    "sidedata=mode=delete:type=DYNAMIC_HDR_PLUS,"
+    "sidedata=mode=delete:type=DOVI_METADATA,"
+    "sidedata=mode=delete:type=DOVI_RPU_BUFFER"
+)

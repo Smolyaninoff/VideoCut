@@ -1,15 +1,16 @@
 """Последовательная сборка MP4 из локальных фото, клипов и музыки."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from uuid import UUID
 
-from .ffmpeg import CPU, FPS, HARDWARE, FFmpeg, FFmpegError, encoder_args
+from .ffmpeg import CPU, FPS, HARDWARE, HDR_FILTERS, FFmpeg, FFmpegError, encoder_args
 
-PHOTO_FORMATS = {".jpg": "jpeg_pipe", ".jpeg": "jpeg_pipe", ".png": "png_pipe"}
+from .photos import PHOTO_FORMATS, live_id, normalize_photo, photo_live_id
 VIDEO_FORMATS = {".mov": "mov", ".mp4": "mov"}
 MUSIC_FORMATS = {
     ".wav": "wav", ".mp3": "mp3", ".m4a": "mov", ".flac": "flac", ".ogg": "ogg",
@@ -27,6 +28,9 @@ class Media:
     stream: int
     frames: int
     photo: bool = False
+    live: UUID | None = None
+    video_filters: str = ""
+    unsupported: str = ""
 
     def input_args(self) -> list:
         return ["-protocol_whitelist", "file", "-f", self.demuxer, "-i", self.path]
@@ -50,28 +54,63 @@ def local_input(path: Path, formats: dict[str, str]) -> tuple[Path, str]:
 
 
 def read_media(ff: FFmpeg, path: Path) -> Media:
-    path, demuxer = local_input(path, PHOTO_FORMATS | VIDEO_FORMATS)
+    if path.suffix.lower() in PHOTO_FORMATS:
+        path, _ = local_input(path, PHOTO_FORMATS)
+        return Media(path, "png_pipe", 0, 105, photo=True, live=photo_live_id(path))
+    path, demuxer = local_input(path, VIDEO_FORMATS)
     info = ff.probe(path, demuxer)
     stream = next((
-        stream for stream in info["streams"]
+        stream for stream in info.get("streams", [])
         if stream["codec_type"] == "video" and not stream.get("disposition", {}).get("attached_pic")
     ), None)
     if not stream or not stream.get("width") or not stream.get("height"):
         raise FFmpegError("Видеокадры не найдены.")
-    if demuxer != "mov":
-        return Media(path, demuxer, stream["index"], 105, photo=True)
-    if stream.get("codec_name") != "h264":
-        raise FFmpegError("На этапе A видео должно быть в H.264.")
-    hdr = stream.get("color_transfer") in {"smpte2084", "arib-std-b67"}
-    if hdr or any("DOVI" in item["side_data_type"] for item in stream.get("side_data_list", [])):
-        raise FFmpegError("На этапе A поддерживается только SDR-видео.")
+    identifier = live_id(info.get("format", {}).get("tags", {}).get("com.apple.quicktime.content.identifier"))
+    unsupported = ""
+    if stream.get("codec_name") not in {"h264", "hevc"}:
+        unsupported = "Поддерживается видео H.264 или HEVC."
+    if stream["width"] * stream["height"] > 64_000_000:
+        unsupported = "Видео превышает 64 Мп на кадр."
+    transfer = stream.get("color_transfer")
+    hdr = transfer in {"smpte2084", "arib-std-b67"}
+    dovi = next((
+        item for item in stream.get("side_data_list", []) if "DOVI" in item["side_data_type"]
+    ), None)
+    if dovi and (not hdr or dovi.get("dv_profile") != 8 or
+                 dovi.get("dv_bl_signal_compatibility_id") != {"smpte2084": 1, "arib-std-b67": 4}[transfer]):
+        unsupported = "Профиль Dolby Vision не содержит поддерживаемого базового слоя PQ/HLG."
+    if hdr and (stream.get("color_primaries"), stream.get("color_space")) != ("bt2020", "bt2020nc"):
+        unsupported = "Для HDR-видео требуются метки цветового пространства BT.2020."
+    if hdr and not unsupported:
+        unsupported = ff.hdr_error(transfer) or ""
+    filters = HDR_FILTERS + "," if hdr and not unsupported else ""
     try:
         duration = Fraction(stream.get("duration") or info["format"]["duration"])
     except (ValueError, KeyError) as exc:
         raise FFmpegError("Не удалось определить длительность видео.") from exc
     if duration <= 0:
         raise FFmpegError("Длительность видео должна быть больше нуля.")
-    return Media(path, demuxer, stream["index"], max(1, min(4 * FPS, round(duration * FPS))))
+    return Media(
+        path, demuxer, stream["index"], max(1, min(4 * FPS, round(duration * FPS))),
+        live=identifier, video_filters=filters, unsupported=unsupported,
+    )
+
+
+def live_scenes(media: list[Media]) -> list[tuple[Media, ...]]:
+    by_id: dict[UUID, list[int]] = {}
+    for index, item in enumerate(media):
+        if item.live:
+            by_id.setdefault(item.live, []).append(index)
+    pairs = {}
+    consumed = set()
+    for indices in by_id.values():
+        if len(indices) != 2:
+            continue
+        first, second = indices
+        if media[first].photo != media[second].photo:
+            pairs[first] = tuple(sorted((media[first], media[second]), key=lambda item: item.photo))
+            consumed.add(second)
+    return [pairs.get(index, (item,)) for index, item in enumerate(media) if index not in consumed]
 
 
 def read_music(ff: FFmpeg, path: Path) -> Media:
@@ -86,12 +125,21 @@ def render_scene(
     ff: FFmpeg, media: Media, output: Path, frames: int, size: tuple[int, int],
     encoder: str, threads: int,
 ) -> None:
+    if media.unsupported:
+        raise FFmpegError(media.unsupported)
+    if media.photo:
+        normalized = output.with_suffix(".png")
+        primaries, transfer = normalize_photo(media.path, normalized, size)
+        media = replace(media, path=normalized, video_filters=(
+            f"setparams=color_primaries={primaries}:color_trc={transfer},"
+        ))
     width, height = size
     padding = "stop=-1" if media.photo else "stop_duration=0.1"
     filters = (
-        f"fps={FPS}:start_time=0:eof_action=pass,"
+        f"fps={FPS}:start_time=0:eof_action=pass,{media.video_filters}"
         f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
-        "force_divisible_by=2:reset_sar=1:out_color_matrix=bt709:out_range=tv,"
+        "force_divisible_by=2:reset_sar=1:out_primaries=bt709:out_transfer=bt709:"
+        "out_color_matrix=bt709:out_range=tv,"
         "format=yuv420p,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x20232b,"
         f"tpad=stop_mode=clone:{padding}"
@@ -164,18 +212,20 @@ def assemble(
         work = Path(tmp)
         segments = []
         remaining = target
-        for item in media:
-            frames = min(item.frames, remaining)
+        for candidates in live_scenes(media):
             segment = work / f"scene_{len(segments):03d}.mp4"
-            try:
-                render_scene(ff, item, segment, frames, size, encoder, threads)
-            except FFmpegError as exc:
-                if encoder != CPU:
-                    raise
-                warn(f"Пропущен файл «{item.path.name}»: {exc}")
-                continue
-            segments.append(segment.name)
-            remaining -= frames
+            for item in candidates:
+                frames = min(item.frames, remaining)
+                try:
+                    render_scene(ff, item, segment, frames, size, encoder, threads)
+                except FFmpegError as exc:
+                    if encoder != CPU:
+                        raise
+                    warn(f"Пропущен файл «{item.path.name}»: {exc}")
+                    continue
+                segments.append(segment.name)
+                remaining -= frames
+                break
             if remaining == 0:
                 break
         if not segments:
