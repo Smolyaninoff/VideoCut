@@ -240,7 +240,7 @@ def assemble(
     ff: FFmpeg, media: list[Media], music: Media | None, output: Path,
     size: tuple[int, int], target: int | None, encoder: str, threads: int,
     warn: Callable[[str], None], *, duration_mode: str = "auto", sidebar=None, overlap_detector=None,
-    overlap_status="disabled",
+    overlap_status="disabled", animations_path=None, effects_intensity='off', effects_seed=0, allow_video_effects=False,
 ) -> RenderResult:
     with TemporaryDirectory(prefix=".kidscut-", dir=output.parent) as tmp:
         work = Path(tmp)
@@ -333,6 +333,21 @@ def assemble(
         )
         result = work / "result.mp4"
         frames = sum(scene["duration_frames"] for scene in scenes)
+        from .animations import prepare_layers, render_layers
+        layers = prepare_layers(animations_path, sidebar, effects_intensity, effects_seed, frames / FPS,
+                                warn, allow_video=allow_video_effects)
+        animation_status = 'off' if effects_intensity == 'off' else 'no_layers'
+        if layers:
+            try:
+                animated = work / 'animated.mp4'
+                render_layers(ff, manifest, animated, frames, size, layers, sidebar, effects_intensity, encoder, threads)
+                manifest = work / 'animated.ffconcat'
+                manifest.write_text('ffconcat version 1.0\nfile animated.mp4\n', encoding='ascii')
+                animation_status = 'applied'
+            except FFmpegError as exc:
+                warn(f'Анимации недоступны: {exc}. Монтаж сохранён без эффектов.')
+                layers = []
+                animation_status = 'failed'
         try:
             mux(ff, manifest, result, frames, music)
         except FFmpegError as exc:
@@ -348,6 +363,8 @@ def assemble(
             "duration_frames": frames, "duration_seconds": frames / FPS, "audio_mode": "music" if music else "silence",
             "scenes": scenes, "overlays": [], "overlap_status": overlap_status,
             "removed_overlaps": overlap_events,
+            "animations": [layer.spec for layer in layers], "animation_status": animation_status,
+            "effects_intensity": effects_intensity, "effects_seed": effects_seed,
         }
         if sidebar is not None:
             plan["layout"] = {"config": sidebar.config, "title": sidebar.title,
@@ -382,7 +399,8 @@ def render(
     ff: FFmpeg, inputs: list[Path], music_path: Path | None, output: Path,
     size: tuple[int, int], seconds: float | None, mode: str, threads: int,
     warn: Callable[[str], None], *, order: str = "input", duration_mode: str = "auto",
-    sidebar=None, detect_overlap: bool = True,
+    sidebar=None, detect_overlap: bool = True, animations_path: Path | None = None,
+    effects_intensity: str = 'subtle', effects_seed: int = 0, allow_video_effects: bool = False,
 ) -> RenderResult:
     if duration_mode not in {"auto", "full"}:
         raise FFmpegError("Неизвестный режим длительности.")
@@ -438,8 +456,10 @@ def render(
             try:
                 ff.check_encoder(hardware, size, threads)
                 return assemble(ff, media, music, output, size, target, hardware, threads, warn, duration_mode=duration_mode, sidebar=sidebar,
-                                overlap_detector=overlap_detector, overlap_status=overlap_status)
+                                overlap_detector=overlap_detector, overlap_status=overlap_status, animations_path=animations_path,
+                                effects_intensity=effects_intensity, effects_seed=effects_seed, allow_video_effects=allow_video_effects)
             except FFmpegError as exc:
                 warn(f"{hardware} недоступен или рендер завершился ошибкой: {exc}. Повтор на CPU.")
     return assemble(ff, media, music, output, size, target, CPU, threads, warn, duration_mode=duration_mode, sidebar=sidebar,
-                    overlap_detector=overlap_detector, overlap_status=overlap_status)
+                    overlap_detector=overlap_detector, overlap_status=overlap_status, animations_path=animations_path,
+                    effects_intensity=effects_intensity, effects_seed=effects_seed, allow_video_effects=allow_video_effects)

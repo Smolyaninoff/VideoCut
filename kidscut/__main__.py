@@ -31,6 +31,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     edit.add_argument("--subtitle", default="", help="подзаголовок, например возрастная группа")
     edit.add_argument("--topic", default="", help="необязательная тема занятия для выбора композиции")
     edit.add_argument("--seed", type=int, help="seed воспроизводимого выбора композиции")
+    edit.add_argument("--effects", choices=("off", "subtle", "normal"), default="subtle", help="интенсивность анимации")
+    edit.add_argument("--animations", type=Path, help="локальный JSON анимационных слоёв")
+    edit.add_argument("--effects-seed", type=int, default=0, help="seed декоративных эффектов")
+    edit.add_argument("--allow-video-effects", action="store_true", help="разрешить полупрозрачные эффекты поверх видео")
     edit.add_argument("--order", choices=("input", "capture"), default="capture")
     edit.add_argument("--output", "-o", type=Path, required=True)
     edit.add_argument("inputs", nargs="+", type=Path)
@@ -95,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
         result = render(
             ff, args.inputs, args.music, args.output, size, args.seconds,
             args.encoder, args.threads, warn, order=args.order, duration_mode=args.duration_mode, sidebar=sidebar, detect_overlap=not args.no_overlap,
+            animations_path=args.animations, effects_intensity=args.effects, effects_seed=args.effects_seed,
+            allow_video_effects=args.allow_video_effects,
         )
         audio = "музыка" if result.music else "тишина"
         print(f"{args.output} · {result.frames / FPS:.2f} с · сцен: {result.scenes} · {result.encoder} · {audio}")
