@@ -4,6 +4,9 @@ import argparse
 from datetime import datetime
 import hashlib
 import json
+import math
+import shutil
+from tempfile import TemporaryDirectory
 from pathlib import Path
 import statistics
 import subprocess
@@ -20,14 +23,14 @@ def inspect_file(path):
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
          "format=duration:format_tags=com.apple.quicktime.creationdate:"
-         "stream=codec_name,width,height,avg_frame_rate,color_transfer,color_primaries:"
+         "stream=codec_name,width,height,duration,avg_frame_rate,color_transfer,color_primaries,color_space,color_range:"
          "stream_side_data=rotation", "-of", "json", str(path)],
         capture_output=True, text=True, encoding="utf-8", check=True, timeout=30,
     )
     data = json.loads(result.stdout)
     stream = data["streams"][0]
-    duration = float(data["format"]["duration"])
-    if duration <= 0:
+    duration = float(stream["duration"])
+    if not math.isfinite(duration) or duration <= 0:
         raise ValueError("Неизвестна длительность видео.")
     with path.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
@@ -37,15 +40,43 @@ def inspect_file(path):
 
 
 def extract(path, destination, times):
-    destination.mkdir(parents=True, exist_ok=True)
-    for index, timestamp in enumerate(times):
-        subprocess.run(
-            ["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-ss", str(timestamp),
-             "-i", str(path), "-map", "0:v:0", "-frames:v", "1",
-             "-vf", "scale=320:320:force_original_aspect_ratio=decrease",
-             "-update", "1", "-y", str(destination / f"{index + 1:02d}.png")],
-            capture_output=True, check=True, timeout=60,
-        )
+    from kidscut.ffmpeg import FFmpeg, HDR_FILTERS
+
+    data = FFmpeg().probe(path)
+    stream = next(item for item in data["streams"] if item.get("codec_type") == "video")
+    transfer = stream.get("color_transfer")
+    hdr = transfer in {"smpte2084", "arib-std-b67"}
+    if hdr:
+        if (stream.get("color_primaries"), stream.get("color_space")) != ("bt2020", "bt2020nc"):
+            raise ValueError("Неизвестный цветовой профиль HDR.")
+        error = FFmpeg().hdr_error(transfer)
+        if error:
+            raise ValueError(error)
+    side_data = stream.get("side_data_list", [])
+    if any("DOVI" in item.get("side_data_type", "") for item in side_data):
+        raise ValueError("Dolby Vision требует отдельной проверки базового слоя.")
+    prefix = HDR_FILTERS + "," if hdr else ""
+    filters = (prefix + "scale=320:320:force_original_aspect_ratio=decrease:"
+               "force_divisible_by=2:reset_sar=1:out_primaries=bt709:"
+               "out_transfer=bt709:out_color_matrix=bt709:out_range=tv,format=yuv420p")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".sampling-", dir=destination.parent) as tmp:
+        staged = Path(tmp) / "frames"
+        staged.mkdir()
+        for index, timestamp in enumerate(times):
+            frame = staged / f"{index + 1:02d}.png"
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-ss", str(timestamp),
+                 "-protocol_whitelist", "file", "-f", "mov", "-i", str(path),
+                 "-map", "0:v:0", "-frames:v", "1", "-vf", filters,
+                 "-update", "1", "-y", str(frame)],
+                capture_output=True, check=True, timeout=60,
+            )
+            if not frame.is_file() or frame.stat().st_size == 0:
+                raise ValueError(f"Кадр {index + 1} не создан.")
+        if destination.exists():
+            shutil.rmtree(destination)
+        staged.rename(destination)
 
 
 def run(source, output, count):
@@ -62,6 +93,7 @@ def run(source, output, count):
     for path in paths:
         try:
             row = inspect_file(path)
+            row["sampling_version"] = 2
             row["sample_times"] = sample_times(row["duration"], count)
             extract(path, output / "frames" / row["sha256"], row["sample_times"])
             rows.append(row)

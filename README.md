@@ -105,7 +105,17 @@ python3 -m kidscut render --order capture --quality full -o outputs/real_lesson_
 
 ```sh
 python3 -m venv .venv-ml-isolated
-.venv-ml-isolated/bin/python experiments/eda.py inputs/real_lesson_01 storage/ml/real_lesson_01 --count 3
+.venv-ml-isolated/bin/python -m experiments.eda inputs/real_lesson_01 storage/ml/real_lesson_01 --count 3
 ```
 
 Укажите фактический каталог входных MOV. Manifest с именами, временем съёмки и хешами, а также кадры являются конфиденциальными. Храните их в `storage/`. При выборе пяти кадров используйте `--count 5`.
+
+Для признаков B2.1 установите опциональные зависимости в отдельное окружение и выполните повторную выборку кадров.
+
+```sh
+.venv-ml-isolated/bin/python -m pip install -r requirements-ml.txt
+.venv-ml-isolated/bin/python -m experiments.eda inputs/real_lesson_01 storage/ml/real_lesson_01 --count 3
+.venv-ml-isolated/bin/python -m experiments.features storage/ml/real_lesson_01/manifest.json storage/ml/real_lesson_01/features
+```
+
+Признаки рассчитываются на изображениях 256×256. Гистограмма HSV нормирована до единицы, яркость, контраст и межкадровое изменение отнесены к диапазону 0–1. Последнее измеряет изменение между выбранными кадрами и зависит от движения объектов и камеры. Кеш зависит от содержимого кадров, времени выборки, версий библиотек и параметров. Результаты конфиденциальны.
