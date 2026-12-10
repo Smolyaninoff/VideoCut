@@ -1,6 +1,7 @@
 """Локальная инвентаризация и выборка кадров коротких клипов."""
 
 import argparse
+from collections import Counter
 from datetime import datetime
 import hashlib
 import json
@@ -11,6 +12,8 @@ from pathlib import Path
 import statistics
 import subprocess
 import time
+
+from kidscut.ffmpeg import FFmpegError
 
 
 def sample_times(duration, count):
@@ -73,6 +76,17 @@ def extract(path, destination, times):
                 capture_output=True, check=True, timeout=60,
             )
             if not frame.is_file() or frame.stat().st_size == 0:
+                # A VFR stream may end before the requested timestamp while
+                # its last frame is still displayed. Use the preceding frame.
+                subprocess.run(
+                    ["ffmpeg", "-v", "error", "-xerror", "-nostdin",
+                     "-protocol_whitelist", "file", "-f", "mov", "-i", str(path),
+                     "-map", "0:v:0", "-vf",
+                     f"select=lte(t\\,{timestamp}),{filters},reverse",
+                     "-frames:v", "1", "-update", "1", "-y", str(frame)],
+                    capture_output=True, check=True, timeout=60,
+                )
+            if not frame.is_file() or frame.stat().st_size == 0:
                 raise ValueError(f"Кадр {index + 1} не создан.")
         if destination.exists():
             shutil.rmtree(destination)
@@ -83,26 +97,74 @@ def run(source, output, count):
     source, output = source.resolve(), output.resolve()
     if source == output or source in output.parents or output in source.parents:
         raise ValueError("Каталоги исходников и результатов должны быть раздельными.")
-    paths = sorted((p for p in source.iterdir() if p.is_file() and p.suffix.lower() in {".mov", ".mp4"}),
-                   key=lambda p: (p.name.casefold(), p.name))
+    paths = sorted((p for p in source.rglob("*") if p.is_file() and p.suffix.lower() in {".mov", ".mp4"}),
+                   key=lambda p: (str(p.relative_to(source)).casefold(), str(p.relative_to(source))))
     if not paths:
         raise ValueError("MOV/MP4 не найдены.")
     output.mkdir(parents=True, exist_ok=True)
     start = time.monotonic()
     rows, errors = [], []
+    previous_path = output / "manifest.json"
+    try:
+        previous = json.loads(previous_path.read_text(encoding="utf-8"))
+        previous_by_path = {row.get("relative_path", row["file"]): row for row in previous["clips"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        previous_by_path = {}
+    seen = {}
     for path in paths:
         try:
             row = inspect_file(path)
-            row["sampling_version"] = 2
-            row["sample_times"] = sample_times(row["duration"], count)
-            extract(path, output / "frames" / row["sha256"], row["sample_times"])
+            relative = path.relative_to(source)
+            parts = relative.parts
+            row.update({
+                "relative_path": relative.as_posix(),
+                "category": parts[0] if len(parts) >= 3 else None,
+                "topic": parts[1] if len(parts) >= 3 else None,
+                "lesson_id": relative.parent.as_posix() if len(parts) >= 3 else ".",
+                "clip_id": relative.as_posix(),
+                "sampling_version": 2,
+                "sample_times": sample_times(row["duration"], count),
+            })
+            if row["sha256"] in seen:
+                row["duplicate_of"] = seen[row["sha256"]]
+            else:
+                seen[row["sha256"]] = row["clip_id"]
+            frame_dir = output / "frames" / row["sha256"]
+            expected = [frame_dir / f"{index + 1:02d}.png" for index in range(count)]
+            old = previous_by_path.get(row["relative_path"], {})
+            reuse = (
+                old.get("sha256") == row["sha256"]
+                and old.get("sampling_version") == 2
+                and old.get("sample_times") == row["sample_times"]
+                and sorted(frame_dir.glob("*.png")) == expected
+                and all(frame.is_file() and frame.stat().st_size for frame in expected)
+            )
+            if not reuse and "duplicate_of" not in row:
+                extract(path, frame_dir, row["sample_times"])
+            elif not reuse and not all(frame.is_file() and frame.stat().st_size for frame in expected):
+                extract(path, frame_dir, row["sample_times"])
             rows.append(row)
-        except (ValueError, KeyError, IndexError, OSError, subprocess.SubprocessError) as exc:
-            errors.append({"file": path.name, "error": str(exc)})
+        except (ValueError, KeyError, IndexError, OSError, subprocess.SubprocessError, FFmpegError, StopIteration) as exc:
+            errors.append({"file": path.relative_to(source).as_posix(), "error": str(exc)})
     elapsed = time.monotonic() - start
+    summary = {
+        "discovered": len(paths), "processed": len(rows), "errors": len(errors),
+        "categories": dict(Counter(row["category"] or "без категории" for row in rows)),
+        "lessons": dict(Counter(row["lesson_id"] for row in rows)),
+        "duplicates": sum("duplicate_of" in row for row in rows),
+    }
     manifest = {"schema": 1, "sampling": "uniform_midpoints", "count": count,
-                "clips": rows, "errors": errors, "elapsed_seconds": elapsed}
+                "clips": rows, "errors": errors, "summary": summary, "elapsed_seconds": elapsed}
     (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    duplicates = sum("duplicate_of" in row for row in rows)
+    cross_lesson = sum(
+        "duplicate_of" in row and row["lesson_id"] != next(
+            other["lesson_id"] for other in rows if other["clip_id"] == row["duplicate_of"]
+        ) for row in rows
+    )
+    print(f"Категорий: {len({row['category'] for row in rows if row['category']})}, "
+          f"занятий: {len({row['lesson_id'] for row in rows})}, "
+          f"дубликатов: {duplicates}, из других занятий: {cross_lesson}")
     durations = [row["duration"] for row in rows]
     print(f"Клипов: {len(rows)}/{len(paths)}, ошибок: {len(errors)}, время: {elapsed:.2f} с")
     if durations:

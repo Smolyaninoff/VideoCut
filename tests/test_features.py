@@ -40,15 +40,17 @@ class FeatureTests(unittest.TestCase):
             self.assertAlmostEqual(result["aggregate"]["interframe_change"], 100 / 255)
             cache = root / "cache"
             process(manifest, cache)
-            self.assertEqual(len(list(cache.iterdir())), 1)
+            self.assertEqual(len(list(cache.glob("[0-9a-f]" * 64 + ".json"))), 1)
             process(manifest, cache)
-            self.assertEqual(len(list(cache.iterdir())), 1)
+            self.assertEqual(len(list(cache.glob("[0-9a-f]" * 64 + ".json"))), 1)
+            next(cache.glob("[0-9a-f]" * 64 + ".json")).write_text("{broken")
+            self.assertEqual(process(manifest, cache), 0)
             cv2.imwrite(str(frames / "02.png"), np.full((32, 32, 3), 101, np.uint8))
             process(manifest, cache)
-            self.assertEqual(len(list(cache.iterdir())), 2)
+            self.assertEqual(len(list(cache.glob("[0-9a-f]" * 64 + ".json"))), 2)
             (frames / "04.png").touch()
-            with self.assertRaises(ValueError):
-                process(manifest, cache)
+            self.assertEqual(process(manifest, cache), 1)
+            self.assertEqual(len(json.loads((cache / "errors.json").read_text())), 1)
 
 
 if __name__ == "__main__":
