@@ -21,6 +21,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     edit.add_argument("--duration-mode", choices=("auto", "full"), default="auto")
     edit.add_argument("--encoder", choices=("cpu", "auto"), default="cpu")
     edit.add_argument("--music", type=Path)
+    edit.add_argument("--no-overlap", action="store_true", help="сохранить перекрытия между видео")
     edit.add_argument("--profile", choices=("square_vk", "vertical"))
     edit.add_argument("--layout", choices=("sidebar",))
     edit.add_argument("--title", default=None, help="заголовок в левой полосе")
@@ -67,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
 
         result = render(
             ff, args.inputs, args.music, args.output, size, args.seconds,
-            args.encoder, args.threads, warn, order=args.order, duration_mode=args.duration_mode, sidebar=sidebar,
+            args.encoder, args.threads, warn, order=args.order, duration_mode=args.duration_mode, sidebar=sidebar, detect_overlap=not args.no_overlap,
         )
         audio = "музыка" if result.music else "тишина"
         print(f"{args.output} · {result.frames / FPS:.2f} с · сцен: {result.scenes} · {result.encoder} · {audio}")

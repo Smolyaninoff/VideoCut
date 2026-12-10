@@ -135,7 +135,7 @@ def read_music(ff: FFmpeg, path: Path) -> Media:
 
 def render_scene(
     ff: FFmpeg, media: Media, output: Path, frames: int, size: tuple[int, int],
-    encoder: str, threads: int, *, sidebar=None, sidebar_image=None,
+    encoder: str, threads: int, *, sidebar=None, sidebar_image=None, source_start_frame=0,
 ) -> None:
     if media.unsupported:
         raise FFmpegError(media.unsupported)
@@ -147,9 +147,10 @@ def render_scene(
         ))
     width, height = size
     padding = "stop=-1" if media.photo else "stop_duration=0.1"
+    trim = f"trim=start_frame={source_start_frame},setpts=PTS-STARTPTS," if source_start_frame else ""
     if sidebar is None:
         filters = (
-            f"fps={FPS}:start_time=0:eof_action=pass,{media.video_filters}"
+            f"fps={FPS}:start_time=0:eof_action=pass,{trim}{media.video_filters}"
             f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
             "force_divisible_by=2:reset_sar=1:out_primaries=bt709:out_transfer=bt709:"
             "out_color_matrix=bt709:out_range=tv,"
@@ -164,7 +165,7 @@ def render_scene(
         left, top, window_width, window_height = geometry(sidebar, size)
         color = "0x" + sidebar.config["background"][1:]
         filters = (
-            f"[0:{media.stream}]fps={FPS}:start_time=0:eof_action=pass,{media.video_filters}"
+            f"[0:{media.stream}]fps={FPS}:start_time=0:eof_action=pass,{trim}{media.video_filters}"
             f"scale={window_width}:{window_height}:force_original_aspect_ratio=decrease:"
             "force_divisible_by=2:reset_sar=1:out_primaries=bt709:out_transfer=bt709:"
             "out_color_matrix=bt709:out_range=tv,format=yuv420p,"
@@ -238,7 +239,8 @@ def verify(ff: FFmpeg, output: Path, size: tuple[int, int], frames: int) -> None
 def assemble(
     ff: FFmpeg, media: list[Media], music: Media | None, output: Path,
     size: tuple[int, int], target: int | None, encoder: str, threads: int,
-    warn: Callable[[str], None], *, duration_mode: str = "auto", sidebar=None,
+    warn: Callable[[str], None], *, duration_mode: str = "auto", sidebar=None, overlap_detector=None,
+    overlap_status="disabled",
 ) -> RenderResult:
     with TemporaryDirectory(prefix=".kidscut-", dir=output.parent) as tmp:
         work = Path(tmp)
@@ -249,14 +251,38 @@ def assemble(
             build_overlay(sidebar, size, sidebar_image)
         segments = []
         scenes = []
+        overlap_events = []
+        previous_video = None
+        previous_start = 0
         remaining = target
         for candidates in live_scenes(media):
             segment = work / f"scene_{len(segments):03d}.mp4"
             for item in candidates:
-                frames = item.frames if remaining is None else min(item.frames, remaining)
+                decision = None
+                if overlap_detector is not None and previous_video is not None and not item.photo:
+                    try:
+                        decision = overlap_detector.compare(previous_video, item, previous_start)
+                    except (FFmpegError, ValueError) as exc:
+                        warn(f"Не удалось проверить перекрытие «{item.path.name}»: {exc}. Клип сохранён целиком.")
+                source_start = decision.frames if decision else 0
+                if source_start >= item.frames:
+                    with item.path.open("rb") as source:
+                        source_id = hashlib.file_digest(source, "sha256").hexdigest()
+                    overlap_events.append({
+                        "media_id": source_id, "removed_entire_clip": True,
+                        "source_start": source_start / FPS, "source_end": item.frames / FPS,
+                        "overlap_seconds": source_start / FPS,
+                        "confidence": decision.confidence, "reason": decision.reason,
+                        "mae": decision.mae, "dhash": decision.dhash,
+                        "capture_gap_seconds": decision.capture_gap_seconds,
+                    })
+                    break
+                available = item.frames - source_start
+                frames = available if remaining is None else min(available, remaining)
                 try:
                     render_scene(ff, item, segment, frames, size, encoder, threads,
-                                 sidebar=sidebar, sidebar_image=sidebar_image)
+                                 sidebar=sidebar, sidebar_image=sidebar_image,
+                                 source_start_frame=source_start)
                 except FFmpegError as exc:
                     if encoder != CPU:
                         raise
@@ -270,14 +296,24 @@ def assemble(
                 start = sum(scene["duration_frames"] for scene in scenes)
                 scenes.append({
                     "media_id": source_id, "kind": "photo" if item.photo else "video",
-                    "order": len(scenes), "source_start_frame": 0, "source_end_frame": frames,
+                    "order": len(scenes), "source_start_frame": source_start,
+                    "source_end_frame": source_start + frames,
                     "timeline_start_frame": start, "timeline_end_frame": start + frames,
-                    "source_start_seconds": 0.0, "source_end_seconds": frames / FPS,
+                    "source_start_seconds": source_start / FPS,
+                    "source_end_seconds": (source_start + frames) / FPS,
                     "timeline_start_seconds": start / FPS, "timeline_end_seconds": (start + frames) / FPS,
                     "duration_frames": frames, "duration_seconds": frames / FPS,
+                    "overlap_seconds": source_start / FPS,
+                    "overlap_confidence": decision.confidence if decision else None,
+                    "overlap_reason": decision.reason if decision else overlap_status,
+                    "overlap_mae": decision.mae if decision else None,
+                    "overlap_dhash": decision.dhash if decision else None,
+                    "capture_gap_seconds": decision.capture_gap_seconds if decision else None,
                     "transition": None, "overlays": [],
                 })
                 segments.append(segment.name)
+                previous_video = None if item.photo else item
+                previous_start = source_start
                 if remaining is not None:
                     remaining -= frames
                 break
@@ -306,7 +342,8 @@ def assemble(
             "version": 1, "fps": FPS, "width": size[0], "height": size[1],
             "duration_mode": "target" if target is not None else duration_mode, "target_frames": target,
             "duration_frames": frames, "duration_seconds": frames / FPS, "audio_mode": "music" if music else "silence",
-            "scenes": scenes, "overlays": [],
+            "scenes": scenes, "overlays": [], "overlap_status": overlap_status,
+            "removed_overlaps": overlap_events,
         }
         if sidebar is not None:
             plan["layout"] = {"config": sidebar.config, "title": sidebar.title,
@@ -338,7 +375,7 @@ def render(
     ff: FFmpeg, inputs: list[Path], music_path: Path | None, output: Path,
     size: tuple[int, int], seconds: float | None, mode: str, threads: int,
     warn: Callable[[str], None], *, order: str = "input", duration_mode: str = "auto",
-    sidebar=None,
+    sidebar=None, detect_overlap: bool = True,
 ) -> RenderResult:
     if duration_mode not in {"auto", "full"}:
         raise FFmpegError("Неизвестный режим длительности.")
@@ -377,13 +414,25 @@ def render(
     if music is None:
         warn("Экспорт с тишиной.")
 
+    overlap_detector = None
+    overlap_status = "отключено пользователем" if not detect_overlap else "полный режим"
+    if detect_overlap and duration_mode != "full":
+        try:
+            from .overlap import OverlapDetector
+            overlap_detector = OverlapDetector(ff)
+            overlap_status = "включено"
+        except ImportError:
+            overlap_status = "недоступны OpenCV или NumPy"
+            warn("OpenCV или NumPy недоступны; перекрытия сохраняются. Установите requirements-ml.txt.")
     output.parent.mkdir(parents=True, exist_ok=True)
     if mode == "auto":
         hardware = HARDWARE.get(sys.platform)
         if hardware:
             try:
                 ff.check_encoder(hardware, size, threads)
-                return assemble(ff, media, music, output, size, target, hardware, threads, warn, duration_mode=duration_mode, sidebar=sidebar)
+                return assemble(ff, media, music, output, size, target, hardware, threads, warn, duration_mode=duration_mode, sidebar=sidebar,
+                                overlap_detector=overlap_detector, overlap_status=overlap_status)
             except FFmpegError as exc:
                 warn(f"{hardware} недоступен или рендер завершился ошибкой: {exc}. Повтор на CPU.")
-    return assemble(ff, media, music, output, size, target, CPU, threads, warn, duration_mode=duration_mode, sidebar=sidebar)
+    return assemble(ff, media, music, output, size, target, CPU, threads, warn, duration_mode=duration_mode, sidebar=sidebar,
+                    overlap_detector=overlap_detector, overlap_status=overlap_status)

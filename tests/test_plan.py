@@ -53,7 +53,7 @@ class PlanTests(unittest.TestCase):
         broken.write_text("invalid", encoding="ascii")
         warnings = []
         result = render(self.ff, [short, broken, short], None, output,
-                        (90, 160), None, "cpu", 2, warnings.append)
+                        (90, 160), None, "cpu", 2, warnings.append, detect_overlap=False)
         plan = json.loads(output.with_suffix(".plan.json").read_text())
         self.assertEqual((result.scenes, result.frames), (2, 60))
         self.assertEqual([(x["timeline_start_frame"], x["timeline_end_frame"])
