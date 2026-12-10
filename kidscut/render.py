@@ -245,10 +245,11 @@ def assemble(
     with TemporaryDirectory(prefix=".kidscut-", dir=output.parent) as tmp:
         work = Path(tmp)
         sidebar_image = None
+        used_assets = []
         if sidebar is not None:
             from .sidebar import build_overlay
             sidebar_image = work / "sidebar.png"
-            build_overlay(sidebar, size, sidebar_image)
+            build_overlay(sidebar, size, sidebar_image, warn=warn, used_assets=used_assets)
         segments = []
         scenes = []
         overlap_events = []
@@ -347,7 +348,7 @@ def assemble(
         }
         if sidebar is not None:
             plan["layout"] = {"config": sidebar.config, "title": sidebar.title,
-                              "title_orientation": sidebar.orientation}
+                              "title_orientation": sidebar.orientation, "assets": used_assets}
         plan_path = output.with_suffix(".plan.json")
         staged_plan = work / "plan.json"
         staged_plan.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

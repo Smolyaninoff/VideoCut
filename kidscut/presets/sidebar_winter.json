@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "name": "sidebar",
+  "background": "#ecf6fb",
+  "sidebar_color": "#b9dbe8",
+  "text_color": "#263F38",
+  "stroke_color": "#F8F3E9",
+  "video_rect": [
+    0.25,
+    0.015,
+    0.735,
+    0.97
+  ],
+  "title_rect": [
+    0.025,
+    0.34,
+    0.2,
+    0.28
+  ],
+  "font_max": 0.045,
+  "font_min": 0.025,
+  "fonts": [
+    "DejaVuSans-Bold.ttf",
+    "Arial Bold.ttf",
+    "arialbd.ttf"
+  ],
+  "assets": [
+    {
+      "kind": "frame",
+      "path": "assets/frame.png",
+      "rect": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "rotation": 0,
+      "opacity": 0.9,
+      "z": 0
+    },
+    {
+      "kind": "sticker",
+      "path": "assets/snowflake.png",
+      "rect": [
+        0.035,
+        0.06,
+        0.18,
+        0.22
+      ],
+      "rotation": -12,
+      "opacity": 1,
+      "z": 1
+    },
+    {
+      "kind": "sticker",
+      "path": "assets/snowflake.png",
+      "rect": [
+        0.045,
+        0.7,
+        0.16,
+        0.2
+      ],
+      "rotation": 16,
+      "opacity": 0.85,
+      "z": 2
+    }
+  ]
+}

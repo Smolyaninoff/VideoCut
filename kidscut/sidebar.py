@@ -1,6 +1,7 @@
 """Подготовка безопасной полосы и заголовка квадратного шаблона."""
 
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -18,6 +19,7 @@ class Sidebar:
     config: dict
     title: str
     orientation: str
+    asset_root: Path = PRESET.parent
 
 
 def load_sidebar(path: Path | None, title: str, orientation: str) -> Sidebar:
@@ -51,9 +53,31 @@ def load_sidebar(path: Path | None, title: str, orientation: str) -> Sidebar:
             raise ValueError("название должно содержать до 120 символов")
         if orientation not in {"horizontal", "vertical"}:
             raise ValueError("неизвестная ориентация заголовка")
+        assets = config.get("assets", [])
+        if not isinstance(assets, list) or len(assets) > 32:
+            raise ValueError("assets должен быть списком максимум из 32 элементов")
+        for asset in assets:
+            if not isinstance(asset, dict) or asset.get("kind") not in {"background", "frame", "sticker"}:
+                raise ValueError("неверный тип ассета")
+            name = asset.get("path")
+            if not isinstance(name, str) or not name or Path(name).is_absolute() or "://" in name or Path(name).suffix.lower() != ".png":
+                raise ValueError("ассет должен быть локальным PNG относительно шаблона")
+            rect = asset.get("rect")
+            if not isinstance(rect, list) or len(rect) != 4 or any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) for v in rect):
+                raise ValueError("неверные координаты ассета")
+            x, y, w, h = rect
+            if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > 1 or y + h > 1:
+                raise ValueError("ассет выходит за границы холста")
+            for key, default, low, high in (("opacity", 1, 0, 1), ("rotation", 0, -360, 360), ("z", 0, -1000, 1000)):
+                value = asset.get(key, default)
+                if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or not low <= value <= high:
+                    raise ValueError(f"неверное значение {key}")
+            root = (path or PRESET).resolve().parent
+            if not (root / name).resolve().is_relative_to(root):
+                raise ValueError("путь ассета выходит из каталога шаблона")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise FFmpegError(f"Ошибка шаблона: {exc}") from exc
-    return Sidebar(config, title, orientation)
+    return Sidebar(config, title, orientation, (path or PRESET).resolve().parent)
 
 
 def geometry(sidebar: Sidebar, size: tuple[int, int]) -> tuple[int, int, int, int]:
@@ -72,10 +96,51 @@ def geometry(sidebar: Sidebar, size: tuple[int, int]) -> tuple[int, int, int, in
     return left, top, right - left, bottom - top
 
 
-def build_overlay(sidebar: Sidebar, size: tuple[int, int], output: Path) -> tuple[int, int, int, int]:
+def build_overlay(sidebar: Sidebar, size: tuple[int, int], output: Path, *, warn=lambda _: None, used_assets=None) -> tuple[int, int, int, int]:
     left, top, video_width, video_height = geometry(sidebar, size)
     width, height = size
-    overlay = Image.new("RGBA", (left, height), sidebar.config["sidebar_color"])
+    assets = sidebar.config.get("assets", [])
+    overlay = Image.new("RGBA", (width if assets else left, height), sidebar.config["background"])
+    ImageDraw.Draw(overlay).rectangle((0, 0, left - 1, height), fill=sidebar.config["sidebar_color"])
+    if assets:
+        tx, ty, tw, th = sidebar.config["title_rect"]
+        for asset in sorted(assets, key=lambda a: a.get("z", 0)):
+            path = (sidebar.asset_root / asset["path"]).resolve()
+            try:
+                if not path.is_relative_to(sidebar.asset_root):
+                    raise ValueError("путь вне каталога шаблона")
+                if path.stat().st_size > 32 * 1024 * 1024:
+                    raise ValueError("PNG превышает 32 МиБ")
+                content = path.read_bytes()
+                from io import BytesIO
+                with Image.open(BytesIO(content)) as opened:
+                    if opened.format != "PNG" or opened.width * opened.height > 16_000_000 or getattr(opened, "n_frames", 1) != 1:
+                        raise ValueError("ожидается статический PNG размером не более 16 Мп")
+                    image = opened.convert("RGBA")
+                x, y, w, h = asset["rect"]
+                box = (max(1, round(w * width)), max(1, round(h * height)))
+                scale = min(box[0] / image.width, box[1] / image.height)
+                image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.Resampling.LANCZOS)
+                image = image.rotate(asset.get("rotation", 0), resample=Image.Resampling.BICUBIC, expand=True)
+                image.thumbnail(box, Image.Resampling.LANCZOS)
+                image.putalpha(image.getchannel("A").point(lambda a: round(a * asset.get("opacity", 1))))
+                layer = Image.new("RGBA", (width, height))
+                px = round(x * width) + (box[0] - image.width) // 2
+                py = round(y * height) + (box[1] - image.height) // 2
+                layer.alpha_composite(image, (px, py))
+                mask = layer.getchannel("A")
+                draw = ImageDraw.Draw(mask)
+                draw.rectangle((left, top, left + video_width - 1, top + video_height - 1), fill=0)
+                draw.rectangle((math.floor(tx * width), math.floor(ty * height), math.ceil((tx + tw) * width) - 1, math.ceil((ty + th) * height) - 1), fill=0)
+                layer.putalpha(mask)
+                overlay.alpha_composite(layer)
+                if used_assets is not None:
+                    used_assets.append({**asset, "sha256": hashlib.sha256(content).hexdigest()})
+            except (OSError, ValueError, Image.DecompressionBombError) as exc:
+                warn(f"Ассет «{asset['path']}» недоступен или повреждён: {exc}. Продолжаем без него.")
+        alpha = overlay.getchannel("A")
+        ImageDraw.Draw(alpha).rectangle((left, top, left + video_width - 1, top + video_height - 1), fill=0)
+        overlay.putalpha(alpha)
     text = sidebar.title.strip()
     if text:
         x, y, w, h = sidebar.config["title_rect"]
