@@ -135,7 +135,7 @@ def read_music(ff: FFmpeg, path: Path) -> Media:
 
 def render_scene(
     ff: FFmpeg, media: Media, output: Path, frames: int, size: tuple[int, int],
-    encoder: str, threads: int,
+    encoder: str, threads: int, *, sidebar=None, sidebar_image=None,
 ) -> None:
     if media.unsupported:
         raise FFmpegError(media.unsupported)
@@ -147,18 +147,38 @@ def render_scene(
         ))
     width, height = size
     padding = "stop=-1" if media.photo else "stop_duration=0.1"
-    filters = (
-        f"fps={FPS}:start_time=0:eof_action=pass,{media.video_filters}"
-        f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
-        "force_divisible_by=2:reset_sar=1:out_primaries=bt709:out_transfer=bt709:"
-        "out_color_matrix=bt709:out_range=tv,"
-        "format=yuv420p,"
-        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x20232b,"
-        f"tpad=stop_mode=clone:{padding}"
-    )
+    if sidebar is None:
+        filters = (
+            f"fps={FPS}:start_time=0:eof_action=pass,{media.video_filters}"
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
+            "force_divisible_by=2:reset_sar=1:out_primaries=bt709:out_transfer=bt709:"
+            "out_color_matrix=bt709:out_range=tv,"
+            "format=yuv420p,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x20232b,"
+            f"tpad=stop_mode=clone:{padding}"
+        )
+        inputs = [*media.input_args()]
+        mapping = ["-map", f"0:{media.stream}", "-vf", filters]
+    else:
+        from .sidebar import geometry
+        left, top, window_width, window_height = geometry(sidebar, size)
+        color = "0x" + sidebar.config["background"][1:]
+        filters = (
+            f"[0:{media.stream}]fps={FPS}:start_time=0:eof_action=pass,{media.video_filters}"
+            f"scale={window_width}:{window_height}:force_original_aspect_ratio=decrease:"
+            "force_divisible_by=2:reset_sar=1:out_primaries=bt709:out_transfer=bt709:"
+            "out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+            f"pad={window_width}:{window_height}:(ow-iw)/2:(oh-ih)/2:color={color},"
+            f"pad={width}:{height}:{left}:{top}:color={color},"
+            f"tpad=stop_mode=clone:{padding}[base];"
+            "[base][1:v:0]overlay=0:0:shortest=1:format=auto,format=yuv420p[video]"
+        )
+        inputs = [*media.input_args(), "-loop", "1", "-framerate", str(FPS),
+                  "-protocol_whitelist", "file", "-f", "image2", "-i", sidebar_image]
+        mapping = ["-filter_complex", filters, "-map", "[video]"]
     ff.encode(
-        "-y", "-filter_threads", str(threads), "-threads", str(threads),
-        *media.input_args(), "-map", f"0:{media.stream}", "-an", "-vf", filters,
+        "-y", "-filter_threads", str(threads), "-filter_complex_threads", str(threads),
+        "-threads", str(threads), *inputs, *mapping, "-an",
         "-frames:v", str(frames), *encoder_args(encoder, size, threads),
         *COLOR, "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1",
         "-movie_timescale", "90000", output, timeout=max(300, frames // FPS * 30),
@@ -218,10 +238,15 @@ def verify(ff: FFmpeg, output: Path, size: tuple[int, int], frames: int) -> None
 def assemble(
     ff: FFmpeg, media: list[Media], music: Media | None, output: Path,
     size: tuple[int, int], target: int | None, encoder: str, threads: int,
-    warn: Callable[[str], None], *, duration_mode: str = "auto",
+    warn: Callable[[str], None], *, duration_mode: str = "auto", sidebar=None,
 ) -> RenderResult:
     with TemporaryDirectory(prefix=".kidscut-", dir=output.parent) as tmp:
         work = Path(tmp)
+        sidebar_image = None
+        if sidebar is not None:
+            from .sidebar import build_overlay
+            sidebar_image = work / "sidebar.png"
+            build_overlay(sidebar, size, sidebar_image)
         segments = []
         scenes = []
         remaining = target
@@ -230,7 +255,8 @@ def assemble(
             for item in candidates:
                 frames = item.frames if remaining is None else min(item.frames, remaining)
                 try:
-                    render_scene(ff, item, segment, frames, size, encoder, threads)
+                    render_scene(ff, item, segment, frames, size, encoder, threads,
+                                 sidebar=sidebar, sidebar_image=sidebar_image)
                 except FFmpegError as exc:
                     if encoder != CPU:
                         raise
@@ -282,6 +308,9 @@ def assemble(
             "duration_frames": frames, "duration_seconds": frames / FPS, "audio_mode": "music" if music else "silence",
             "scenes": scenes, "overlays": [],
         }
+        if sidebar is not None:
+            plan["layout"] = {"config": sidebar.config, "title": sidebar.title,
+                              "title_orientation": sidebar.orientation}
         plan_path = output.with_suffix(".plan.json")
         staged_plan = work / "plan.json"
         staged_plan.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -309,6 +338,7 @@ def render(
     ff: FFmpeg, inputs: list[Path], music_path: Path | None, output: Path,
     size: tuple[int, int], seconds: float | None, mode: str, threads: int,
     warn: Callable[[str], None], *, order: str = "input", duration_mode: str = "auto",
+    sidebar=None,
 ) -> RenderResult:
     if duration_mode not in {"auto", "full"}:
         raise FFmpegError("Неизвестный режим длительности.")
@@ -353,7 +383,7 @@ def render(
         if hardware:
             try:
                 ff.check_encoder(hardware, size, threads)
-                return assemble(ff, media, music, output, size, target, hardware, threads, warn, duration_mode=duration_mode)
+                return assemble(ff, media, music, output, size, target, hardware, threads, warn, duration_mode=duration_mode, sidebar=sidebar)
             except FFmpegError as exc:
                 warn(f"{hardware} недоступен или рендер завершился ошибкой: {exc}. Повтор на CPU.")
-    return assemble(ff, media, music, output, size, target, CPU, threads, warn, duration_mode=duration_mode)
+    return assemble(ff, media, music, output, size, target, CPU, threads, warn, duration_mode=duration_mode, sidebar=sidebar)

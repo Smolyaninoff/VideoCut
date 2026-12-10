@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "name": "sidebar",
+  "background": "#F8F3E9",
+  "sidebar_color": "#BCD6C4",
+  "text_color": "#263F38",
+  "stroke_color": "#F8F3E9",
+  "video_rect": [
+    0.25,
+    0.015,
+    0.735,
+    0.97
+  ],
+  "title_rect": [
+    0.025,
+    0.34,
+    0.2,
+    0.28
+  ],
+  "font_max": 0.045,
+  "font_min": 0.025,
+  "fonts": [
+    "DejaVuSans-Bold.ttf",
+    "Arial Bold.ttf",
+    "arialbd.ttf"
+  ]
+}

@@ -21,6 +21,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     edit.add_argument("--duration-mode", choices=("auto", "full"), default="auto")
     edit.add_argument("--encoder", choices=("cpu", "auto"), default="cpu")
     edit.add_argument("--music", type=Path)
+    edit.add_argument("--profile", choices=("square_vk", "vertical"))
+    edit.add_argument("--layout", choices=("sidebar",))
+    edit.add_argument("--title", default=None, help="заголовок в левой полосе")
+    edit.add_argument("--title-orientation", choices=("horizontal", "vertical"), default="horizontal")
+    edit.add_argument("--template", type=Path, help="путь к JSON-конфигурации sidebar")
     edit.add_argument("--order", choices=("input", "capture"), default="capture")
     edit.add_argument("--output", "-o", type=Path, required=True)
     edit.add_argument("inputs", nargs="+", type=Path)
@@ -39,6 +44,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ff = FFmpeg()
         size = SIZES[args.quality]
+        if args.command == "render":
+            formatted = args.layout == "sidebar" or args.profile == "square_vk" or args.title is not None or args.template is not None
+            if formatted and args.profile == "vertical":
+                raise FFmpegError("Шаблон sidebar доступен для квадратного профиля.")
+            sidebar = None
+            if formatted:
+                from .sidebar import load_sidebar
+                sidebar = load_sidebar(args.template, args.title or "", args.title_orientation)
+                size = (720, 720) if args.quality == "preview" else (1440, 1440)
         if args.command == "doctor":
             print(f"{platform.system()} {platform.machine()}, Python {platform.python_version()}")
             for binary in (ff.ffmpeg, ff.ffprobe):
@@ -53,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
 
         result = render(
             ff, args.inputs, args.music, args.output, size, args.seconds,
-            args.encoder, args.threads, warn, order=args.order, duration_mode=args.duration_mode,
+            args.encoder, args.threads, warn, order=args.order, duration_mode=args.duration_mode, sidebar=sidebar,
         )
         audio = "музыка" if result.music else "тишина"
         print(f"{args.output} · {result.frames / FPS:.2f} с · сцен: {result.scenes} · {result.encoder} · {audio}")
