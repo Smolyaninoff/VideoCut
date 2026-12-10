@@ -58,7 +58,10 @@ class FFmpeg:
     def probe(self, path: Path, demuxer: str = "mov") -> dict:
         return json.loads(run([
             self.ffprobe, "-v", "error", "-protocol_whitelist", "file",
-            "-f", demuxer, "-show_format", "-show_streams", "-of", "json", path,
+            "-f", demuxer, "-show_entries",
+            "stream:stream_tags=:format=duration,format_name:"
+            "format_tags=com.apple.quicktime.content.identifier,com.apple.quicktime.creationdate",
+            "-of", "json", path,
         ], timeout=30))
 
     @lru_cache(maxsize=8)

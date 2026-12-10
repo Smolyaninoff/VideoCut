@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 import sys
@@ -31,6 +32,7 @@ class Media:
     live: UUID | None = None
     video_filters: str = ""
     unsupported: str = ""
+    captured: datetime | None = None
 
     def input_args(self) -> list:
         return ["-protocol_whitelist", "file", "-f", self.demuxer, "-i", self.path]
@@ -65,7 +67,14 @@ def read_media(ff: FFmpeg, path: Path) -> Media:
     ), None)
     if not stream or not stream.get("width") or not stream.get("height"):
         raise FFmpegError("Видеокадры не найдены.")
-    identifier = live_id(info.get("format", {}).get("tags", {}).get("com.apple.quicktime.content.identifier"))
+    tags = info.get("format", {}).get("tags", {})
+    identifier = live_id(tags.get("com.apple.quicktime.content.identifier"))
+    try:
+        captured = datetime.fromisoformat(tags.get("com.apple.quicktime.creationdate", ""))
+        if captured.utcoffset() is None:
+            captured = None
+    except ValueError:
+        captured = None
     unsupported = ""
     if stream.get("codec_name") not in {"h264", "hevc"}:
         unsupported = "Поддерживается видео H.264 или HEVC."
@@ -92,7 +101,7 @@ def read_media(ff: FFmpeg, path: Path) -> Media:
         raise FFmpegError("Длительность видео должна быть больше нуля.")
     return Media(
         path, demuxer, stream["index"], max(1, min(4 * FPS, round(duration * FPS))),
-        live=identifier, video_filters=filters, unsupported=unsupported,
+        live=identifier, video_filters=filters, unsupported=unsupported, captured=captured,
     )
 
 
@@ -257,7 +266,7 @@ def assemble(
 def render(
     ff: FFmpeg, inputs: list[Path], music_path: Path | None, output: Path,
     size: tuple[int, int], seconds: int, mode: str, threads: int,
-    warn: Callable[[str], None],
+    warn: Callable[[str], None], *, order: str = "input",
 ) -> RenderResult:
     if output.suffix.lower() != ".mp4":
         raise FFmpegError("Укажите выходной файл с расширением .mp4.")
@@ -274,6 +283,12 @@ def render(
             warn(f"Пропущен файл «{path.name}»: {exc}")
     if not media:
         raise FFmpegError("Подходящие фото и видео не найдены.")
+    if order == "capture":
+        if any(item.captured is None for item in media):
+            warn("Время съёмки доступно не для всех клипов. Используется порядок имён файлов.")
+            media.sort(key=lambda item: (item.path.name.casefold(), item.path.name, str(item.path)))
+        else:
+            media.sort(key=lambda item: (item.captured, item.path.name.casefold(), str(item.path)))
     music = None
     if music_path:
         try:

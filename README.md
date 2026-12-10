@@ -82,58 +82,16 @@ Invoke-Item '.\outputs\полное.mp4'
 
 Копируйте только Git-историю. Храните личные файлы в `inputs/`, `music/`, `outputs/` или `storage/`. Перед коммитом проверьте `git status --short` и `git diff --cached --name-only`. Для переноса без сервера создайте на Mac файл `git bundle create kidscut.bundle --all`, перенесите его на Windows и выполните `git clone kidscut.bundle KidsCut`. Bundle создаётся из локальных коммитов и ссылок Git. Храните файл вне рабочей копии или удалите после переноса. При наличии собственного закрытого Git-репозитория можно использовать обычные `git push` и `git clone`.
 
-## Ручная проверка Live Photo на iPhone
+## Монтаж видеокомпонентов Live Photos
 
-Понадобятся iPhone и Mac в одной доверенной Wi‑Fi сети. Сделайте Live Photo неодушевлённого предмета. Запишите модель iPhone и версию iOS. Следующая проверка показывает, какие файлы Safari получил от системного выбора, и выполняет чтение в браузере.
-
-На Mac создайте временный каталог, вставьте команды и подставьте локальный IP Mac из «Системные настройки → Wi‑Fi → Подробнее → TCP/IP».
+Поместите экспортированные MOV в локальную папку внутри `inputs/`. Команды создают ролики с тишиной. Для экспорта укажите фактический путь к вашему каталогу. Храните исходники и полученные ролики локально.
 
 ```sh
-check_dir="$(mktemp -d)"
-cat > "$check_dir/index.html" <<'HTML'
-<!doctype html>
-<html lang="ru">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Проверка Live Photo</title>
-<label>Выберите фото или видео
-  <input id="files" type="file" accept="image/*,video/*" multiple>
-</label>
-<pre id="result"></pre>
-<script>
-const files = document.querySelector('#files');
-const result = document.querySelector('#result');
-files.addEventListener('change', async () => {
-  const lines = await Promise.all([...files.files].map(async file => {
-    const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-    const header = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join(' ');
-    return [file.name, file.type, file.size + ' B', header].join('\n');
-  }));
-  result.textContent = lines.join('\n\n');
-});
-</script>
-</html>
-HTML
-mac_ip="192.168.1.23" # Замените на IP вашего Mac.
-python3 -m http.server 8765 --bind "$mac_ip" --directory "$check_dir"
+clips_dir=inputs/real_lesson_01
+python3 -m kidscut render --order capture --quality preview -o outputs/real_lesson_01_preview.mp4 "$clips_dir"/*.MOV
+python3 -m kidscut render --order capture --quality full -o outputs/real_lesson_01_full.mp4 "$clips_dir"/*.MOV
 ```
 
-1. В Safari откройте `http://IP_MAC:8765/` и выберите Live Photo через медиатеку. Сохраните число файлов, расширения и MIME, размер и заголовок из страницы.
-2. В «Фото» откройте Live Photo и выберите «Сохранить как видео», если команда доступна. Выберите полученный клип на той же странице и запишите поля.
-3. Если доступен экспорт оригиналов в «Файлы» с отдельными JPEG/HEIC и MOV, выберите их через «Выбрать файлы» и запишите поля. Если экспорт пары недоступен, запишите использованный способ и какой компонент получен.
-4. При наличии файлов, переданных на Mac, проверьте каждый через `ffprobe -v error -show_format -show_streams -of json 'путь-к-файлу'`. Запишите типы потоков, кодеки и наличие идентификаторов Live Photo, если инструмент их показывает. Смонтируйте фото и клип по инструкции ниже. Остановите временный сервер клавишами Ctrl+C.
+`--order capture` сортирует по времени съёмки QuickTime с указанным часовым поясом. Если метка отсутствует или неоднозначна хотя бы у одного входа, применяется порядок имён файлов и выводится предупреждение. При одинаковом времени порядок определяется именем. По умолчанию действует `--order input` и порядок переданных аргументов.
 
-Если доступны оригиналы, для пары запустите следующие команды с фактическими путями. Переименуйте локальную копию MOV перед запуском, чтобы проверить связь по метаданным.
-
-```sh
-exiftool -G1 -s -ContentIdentifier inputs/PHOTO.HEIC inputs/CLIP.MOV
-python3 -m kidscut render --quality preview -o outputs/live-pair.mp4 inputs/PHOTO.HEIC inputs/CLIP.MOV
-python3 -m kidscut render --quality preview -o outputs/live-still.mp4 inputs/PHOTO.HEIC
-```
-
-При одинаковом уникальном Apple ContentIdentifier ожидается одна движущаяся сцена, а при запуске с одним HEIC — одна неподвижная. При отсутствующих или неоднозначных идентификаторах компоненты монтируются отдельно. Запишите модель, экспорт и число полученных сцен. Для HEVC HDR снимите короткое видео с яркими и тёмными деталями. Смонтируйте его отдельно. Проверьте ориентацию при съёмке вертикально и горизонтально и сохранение деталей на светлых участках. В выводе ffprobe ожидаются `h264`, `yuv420p` и `bt709` для матрицы, передаточной функции и первичных цветов.
-
-```sh
-python3 -m kidscut render --quality preview -o outputs/iphone-sdr.mp4 inputs/IPHONE-HDR.MOV
-ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt,color_space,color_transfer,color_primaries -of json outputs/iphone-sdr.mp4
-```
+Поддержка фото сохранена. Доработки HDR-фото, HEIF-ориентации и связывания компонентов Live Photo отложены. Для этого сценария достаточно MOV.

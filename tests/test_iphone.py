@@ -38,6 +38,33 @@ class IPhoneTests(unittest.TestCase):
         ], timeout=30)
         return Image.frombytes("RGB", SIZES["preview"], data)
 
+    def test_capture_order_and_filename_fallback(self):
+        def clip(name, capture=None):
+            path = self.root / name
+            tags = ["-metadata", "com.apple.quicktime.location.ISO6709=+00.0+000.0/"]
+            if capture:
+                tags += ["-metadata", f"com.apple.quicktime.creationdate={capture}"]
+            self.ff.encode(
+                "-f", "lavfi", "-i", "color=s=32x32:r=30", "-frames:v", "2",
+                "-c:v", "libx264", "-movflags", "use_metadata_tags", *tags, path,
+            )
+            return path
+
+        later = clip("a.mov", "2020-01-01T10:01:00+00:00")
+        earlier = clip("b.mov", "2020-01-01T11:00:00+01:00")
+        unknown = clip("c.mov", "2020-01-01T06:00:00")
+        self.assertEqual(set(self.ff.probe(earlier)["format"]["tags"]), {"com.apple.quicktime.creationdate"})
+        for clips, mode, expected in (
+            ([later, earlier], "capture", [earlier, later]),
+            ([unknown, earlier, later], "capture", [later, earlier, unknown]),
+            ([later, earlier], "input", [later, earlier]),
+        ):
+            with self.subTest(mode=mode, clips=len(clips)), patch("kidscut.render.assemble") as assemble:
+                render(self.ff, clips, None, self.output, SIZES["preview"],
+                       45, "cpu", 2, self.warnings.append, order=mode)
+                self.assertEqual([item.path for item in assemble.call_args.args[1]], [path.resolve() for path in expected])
+        self.assertTrue(any("порядок имён" in message for message in self.warnings))
+
     def test_jpeg_and_heif_rotation_and_original_integrity(self):
         register_heif_opener()
         image = Image.new("RGB", (192, 96), "red")

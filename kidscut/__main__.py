@@ -20,6 +20,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     edit.add_argument("--seconds", choices=(30, 45, 60), type=int, default=45)
     edit.add_argument("--encoder", choices=("cpu", "auto"), default="cpu")
     edit.add_argument("--music", type=Path)
+    edit.add_argument("--order", choices=("input", "capture"), default="input")
     edit.add_argument("--output", "-o", type=Path, required=True)
     edit.add_argument("inputs", nargs="+", type=Path)
     args = parser.parse_args(argv)
@@ -51,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
 
         result = render(
             ff, args.inputs, args.music, args.output, size, args.seconds,
-            args.encoder, args.threads, warn,
+            args.encoder, args.threads, warn, order=args.order,
         )
         audio = "музыка" if result.music else "тишина"
         print(f"{args.output} · {result.frames / FPS:.2f} с · сцен: {result.scenes} · {result.encoder} · {audio}")
