@@ -48,7 +48,7 @@ class RenderTests(unittest.TestCase):
     def test_preview_cli_mixed_sources_music_and_decode(self):
         output = self.work / "готово ' preview.mp4"
         result = self.cli(
-            "render", "--quality", "preview", "--threads", "2", "--music",
+            "render", "--quality", "preview", "--threads", "2", "--seconds", "45", "--music",
             self.music, "-o", output, self.jpeg, self.png, self.video,
         )
         self.assert_cli_ok(result)
@@ -136,7 +136,7 @@ class RenderTests(unittest.TestCase):
     def test_default_target_is_exact_with_enough_material(self):
         output = self.work / "45s.mp4"
         sources = [self.jpeg, self.video, self.png] * 5
-        result = self.cli("render", "--quality", "preview", "--threads", "2", "-o", output, *sources)
+        result = self.cli("render", "--quality", "preview", "--threads", "2", "--seconds", "45", "-o", output, *sources)
         self.assert_cli_ok(result)
         self.assertIn("45.00 с", result.stdout)
         self.assertEqual(self.ff.probe(output)["streams"][0]["nb_frames"], "1350")

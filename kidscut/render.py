@@ -4,6 +4,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from fractions import Fraction
+import hashlib
+import json
+import math
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -100,7 +103,7 @@ def read_media(ff: FFmpeg, path: Path) -> Media:
     if duration <= 0:
         raise FFmpegError("Длительность видео должна быть больше нуля.")
     return Media(
-        path, demuxer, stream["index"], max(1, min(4 * FPS, round(duration * FPS))),
+        path, demuxer, stream["index"], max(1, round(duration * FPS)),
         live=identifier, video_filters=filters, unsupported=unsupported, captured=captured,
     )
 
@@ -158,7 +161,7 @@ def render_scene(
         *media.input_args(), "-map", f"0:{media.stream}", "-an", "-vf", filters,
         "-frames:v", str(frames), *encoder_args(encoder, size, threads),
         *COLOR, "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1",
-        "-movie_timescale", "90000", output,
+        "-movie_timescale", "90000", output, timeout=max(300, frames // FPS * 30),
     )
     video = ff.probe(output)["streams"][0]
     if int(video.get("nb_frames", "0")) != frames:
@@ -214,17 +217,18 @@ def verify(ff: FFmpeg, output: Path, size: tuple[int, int], frames: int) -> None
 
 def assemble(
     ff: FFmpeg, media: list[Media], music: Media | None, output: Path,
-    size: tuple[int, int], target: int, encoder: str, threads: int,
-    warn: Callable[[str], None],
+    size: tuple[int, int], target: int | None, encoder: str, threads: int,
+    warn: Callable[[str], None], *, duration_mode: str = "auto",
 ) -> RenderResult:
     with TemporaryDirectory(prefix=".kidscut-", dir=output.parent) as tmp:
         work = Path(tmp)
         segments = []
+        scenes = []
         remaining = target
         for candidates in live_scenes(media):
             segment = work / f"scene_{len(segments):03d}.mp4"
             for item in candidates:
-                frames = min(item.frames, remaining)
+                frames = item.frames if remaining is None else min(item.frames, remaining)
                 try:
                     render_scene(ff, item, segment, frames, size, encoder, threads)
                 except FFmpegError as exc:
@@ -232,8 +236,24 @@ def assemble(
                         raise
                     warn(f"Пропущен файл «{item.path.name}»: {exc}")
                     continue
+                try:
+                    with item.path.open("rb") as source:
+                        source_id = hashlib.file_digest(source, "sha256").hexdigest()
+                except OSError as exc:
+                    raise FFmpegError(f"Не удалось прочитать исходник: {exc}") from exc
+                start = sum(scene["duration_frames"] for scene in scenes)
+                scenes.append({
+                    "media_id": source_id, "kind": "photo" if item.photo else "video",
+                    "order": len(scenes), "source_start_frame": 0, "source_end_frame": frames,
+                    "timeline_start_frame": start, "timeline_end_frame": start + frames,
+                    "source_start_seconds": 0.0, "source_end_seconds": frames / FPS,
+                    "timeline_start_seconds": start / FPS, "timeline_end_seconds": (start + frames) / FPS,
+                    "duration_frames": frames, "duration_seconds": frames / FPS,
+                    "transition": None, "overlays": [],
+                })
                 segments.append(segment.name)
-                remaining -= frames
+                if remaining is not None:
+                    remaining -= frames
                 break
             if remaining == 0:
                 break
@@ -246,7 +266,7 @@ def assemble(
             encoding="ascii",
         )
         result = work / "result.mp4"
-        frames = target - remaining
+        frames = sum(scene["duration_frames"] for scene in scenes)
         try:
             mux(ff, manifest, result, frames, music)
         except FFmpegError as exc:
@@ -256,23 +276,52 @@ def assemble(
             music = None
             mux(ff, manifest, result, frames, music)
         verify(ff, result, size, frames)
-        result.replace(output)
+        plan = {
+            "version": 1, "fps": FPS, "width": size[0], "height": size[1],
+            "duration_mode": "target" if target is not None else duration_mode, "target_frames": target,
+            "duration_frames": frames, "duration_seconds": frames / FPS, "audio_mode": "music" if music else "silence",
+            "scenes": scenes, "overlays": [],
+        }
+        plan_path = output.with_suffix(".plan.json")
+        staged_plan = work / "plan.json"
+        staged_plan.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        previous_plan = None
+        if plan_path.exists():
+            previous_plan = plan_path.read_bytes()
+        staged_plan.replace(plan_path)
+        try:
+            result.replace(output)
+        except OSError:
+            if previous_plan is None:
+                plan_path.unlink(missing_ok=True)
+            else:
+                backup = work / "previous-plan.json"
+                backup.write_bytes(previous_plan)
+                backup.replace(plan_path)
+            raise
 
-    if remaining:
+    if remaining is not None and remaining > 0:
         warn(f"Материала хватило на {frames / FPS:.2f} с из {target / FPS:.0f} с.")
     return RenderResult(frames, len(segments), encoder, music is not None)
 
 
 def render(
     ff: FFmpeg, inputs: list[Path], music_path: Path | None, output: Path,
-    size: tuple[int, int], seconds: int, mode: str, threads: int,
-    warn: Callable[[str], None], *, order: str = "input",
+    size: tuple[int, int], seconds: float | None, mode: str, threads: int,
+    warn: Callable[[str], None], *, order: str = "input", duration_mode: str = "auto",
 ) -> RenderResult:
+    if duration_mode not in {"auto", "full"}:
+        raise FFmpegError("Неизвестный режим длительности.")
+    if seconds is not None and (not math.isfinite(seconds) or seconds <= 0):
+        raise FFmpegError("Длительность должна быть положительным конечным числом.")
+    if seconds is not None and duration_mode == "full":
+        raise FFmpegError("Режим full нельзя совмещать с целевой длительностью.")
+    target = max(1, round(seconds * FPS)) if seconds is not None else None
     if output.suffix.lower() != ".mp4":
         raise FFmpegError("Укажите выходной файл с расширением .mp4.")
     output = output.absolute()
     sources = [*inputs, music_path] if music_path else inputs
-    if any(source.resolve() == output.resolve() for source in sources):
+    if any(source.resolve() in {output.resolve(), output.with_suffix(".plan.json").resolve()} for source in sources):
         raise FFmpegError("Выходной путь совпадает с исходным файлом.")
     ff.check_encoder(CPU, size, threads)
     media = []
@@ -304,7 +353,7 @@ def render(
         if hardware:
             try:
                 ff.check_encoder(hardware, size, threads)
-                return assemble(ff, media, music, output, size, seconds * FPS, hardware, threads, warn)
+                return assemble(ff, media, music, output, size, target, hardware, threads, warn, duration_mode=duration_mode)
             except FFmpegError as exc:
                 warn(f"{hardware} недоступен или рендер завершился ошибкой: {exc}. Повтор на CPU.")
-    return assemble(ff, media, music, output, size, seconds * FPS, CPU, threads, warn)
+    return assemble(ff, media, music, output, size, target, CPU, threads, warn, duration_mode=duration_mode)

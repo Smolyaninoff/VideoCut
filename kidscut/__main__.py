@@ -17,10 +17,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     for command in (doctor, edit):
         command.add_argument("--quality", choices=SIZES, default="full")
         command.add_argument("--threads", type=int, default=6)
-    edit.add_argument("--seconds", choices=(30, 45, 60), type=int, default=45)
+    edit.add_argument("--seconds", type=float, help="целевая длительность в секундах")
+    edit.add_argument("--duration-mode", choices=("auto", "full"), default="auto")
     edit.add_argument("--encoder", choices=("cpu", "auto"), default="cpu")
     edit.add_argument("--music", type=Path)
-    edit.add_argument("--order", choices=("input", "capture"), default="input")
+    edit.add_argument("--order", choices=("input", "capture"), default="capture")
     edit.add_argument("--output", "-o", type=Path, required=True)
     edit.add_argument("inputs", nargs="+", type=Path)
     args = parser.parse_args(argv)
@@ -52,10 +53,11 @@ def main(argv: list[str] | None = None) -> int:
 
         result = render(
             ff, args.inputs, args.music, args.output, size, args.seconds,
-            args.encoder, args.threads, warn, order=args.order,
+            args.encoder, args.threads, warn, order=args.order, duration_mode=args.duration_mode,
         )
         audio = "музыка" if result.music else "тишина"
         print(f"{args.output} · {result.frames / FPS:.2f} с · сцен: {result.scenes} · {result.encoder} · {audio}")
+        print(f"План: {args.output.with_suffix('.plan.json')}")
         return 0
     except (FFmpegError, OSError, ValueError, KeyError) as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)

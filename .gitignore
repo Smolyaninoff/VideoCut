@@ -8,6 +8,7 @@
 /renders/
 /asset_cache/
 *.bundle
+*.plan.json
 *.[jJ][pP][gG]
 *.[jJ][pP][eE][gG]
 *.[pP][nN][gG]
