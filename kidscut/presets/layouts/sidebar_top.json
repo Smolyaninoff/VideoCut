@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "sidebar_top",
+  "video_rect": [
+    0.255,
+    0.015,
+    0.73,
+    0.97
+  ],
+  "title_rect": [
+    0.025,
+    0.035,
+    0.205,
+    0.2
+  ],
+  "orientation": "horizontal",
+  "slots": [
+    {
+      "id": "illustration_1",
+      "kind": "sticker",
+      "rect": [
+        0.025,
+        0.29,
+        0.205,
+        0.29
+      ],
+      "required": false
+    },
+    {
+      "id": "illustration_2",
+      "kind": "sticker",
+      "rect": [
+        0.025,
+        0.65,
+        0.205,
+        0.31
+      ],
+      "required": false
+    }
+  ],
+  "background_slot": [
+    0,
+    0,
+    1,
+    1
+  ],
+  "frame_slot": [
+    0,
+    0,
+    1,
+    1
+  ]
+}

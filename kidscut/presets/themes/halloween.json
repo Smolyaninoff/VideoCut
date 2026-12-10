@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "halloween",
+  "description": "Дружелюбный Хэллоуин",
+  "tags": [
+    "halloween",
+    "хэллоуин",
+    "тыква",
+    "лепка"
+  ],
+  "background": "#efe1f3",
+  "sidebar_color": "#783d86",
+  "secondary_color": "#b6779b",
+  "text_color": "#ffffff",
+  "stroke_color": "#3a1844",
+  "fonts": [
+    "NotoSans-Bold.ttf",
+    "DejaVuSans-Bold.ttf",
+    "Arial Bold.ttf",
+    "arialbd.ttf"
+  ],
+  "font_min": 0.018,
+  "font_max": 0.055,
+  "stroke_width": 0.0015,
+  "background_pattern": "dots",
+  "illustrations": [
+    {
+      "id": "halloween_1",
+      "path": "assets/halloween_1.png"
+    },
+    {
+      "id": "halloween_2",
+      "path": "assets/halloween_2.png"
+    },
+    {
+      "id": "halloween_3",
+      "path": "assets/halloween_3.png"
+    },
+    {
+      "id": "halloween_4",
+      "path": "assets/halloween_4.png"
+    }
+  ],
+  "frame": "assets/frame.png",
+  "preferred_layouts": [
+    "sidebar_collage"
+  ]
+}

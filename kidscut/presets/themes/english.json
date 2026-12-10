@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "english",
+  "description": "Английский язык",
+  "tags": [
+    "english",
+    "английский",
+    "буквы"
+  ],
+  "background": "#f3f5ff",
+  "sidebar_color": "#b3c9ef",
+  "secondary_color": "#d8e6ff",
+  "text_color": "#233a68",
+  "stroke_color": "#f3f5ff",
+  "fonts": [
+    "NotoSans-Bold.ttf",
+    "DejaVuSans-Bold.ttf",
+    "Arial Bold.ttf",
+    "arialbd.ttf"
+  ],
+  "font_min": 0.018,
+  "font_max": 0.055,
+  "stroke_width": 0.0015,
+  "background_pattern": "gradient",
+  "illustrations": [
+    {
+      "id": "english_1",
+      "path": "assets/english_1.png"
+    },
+    {
+      "id": "english_2",
+      "path": "assets/english_2.png"
+    },
+    {
+      "id": "english_3",
+      "path": "assets/english_3.png"
+    },
+    {
+      "id": "english_4",
+      "path": "assets/english_4.png"
+    }
+  ],
+  "frame": "assets/frame.png",
+  "preferred_layouts": [
+    "sidebar_top",
+    "sidebar_center"
+  ]
+}

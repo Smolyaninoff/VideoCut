@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "autumn",
+  "description": "Осеннее занятие",
+  "tags": [
+    "autumn",
+    "осень",
+    "осеннее",
+    "листья"
+  ],
+  "background": "#fbf1db",
+  "sidebar_color": "#eacaa2",
+  "secondary_color": "#f8dfbf",
+  "text_color": "#493321",
+  "stroke_color": "#fbf1db",
+  "fonts": [
+    "NotoSans-Bold.ttf",
+    "DejaVuSans-Bold.ttf",
+    "Arial Bold.ttf",
+    "arialbd.ttf"
+  ],
+  "font_min": 0.018,
+  "font_max": 0.055,
+  "stroke_width": 0.0015,
+  "background_pattern": "gradient",
+  "illustrations": [
+    {
+      "id": "autumn_1",
+      "path": "assets/autumn_1.png"
+    },
+    {
+      "id": "autumn_2",
+      "path": "assets/autumn_2.png"
+    },
+    {
+      "id": "autumn_3",
+      "path": "assets/autumn_3.png"
+    },
+    {
+      "id": "autumn_4",
+      "path": "assets/autumn_4.png"
+    }
+  ],
+  "frame": "assets/frame.png",
+  "preferred_layouts": [
+    "sidebar_top",
+    "sidebar_center"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "sidebar_vertical",
+  "video_rect": [
+    0.255,
+    0.015,
+    0.73,
+    0.97
+  ],
+  "title_rect": [
+    0.025,
+    0.04,
+    0.205,
+    0.63
+  ],
+  "orientation": "vertical",
+  "slots": [
+    {
+      "id": "illustration_1",
+      "kind": "sticker",
+      "rect": [
+        0.02,
+        0.7,
+        0.215,
+        0.28
+      ],
+      "required": false
+    }
+  ],
+  "background_slot": [
+    0,
+    0,
+    1,
+    1
+  ],
+  "frame_slot": [
+    0,
+    0,
+    1,
+    1
+  ]
+}

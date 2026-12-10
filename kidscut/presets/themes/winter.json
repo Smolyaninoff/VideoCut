@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "winter",
+  "description": "Зимнее занятие",
+  "tags": [
+    "winter",
+    "зима",
+    "зимнее",
+    "снег"
+  ],
+  "background": "#eef8fb",
+  "sidebar_color": "#b9dbe8",
+  "secondary_color": "#dbeff6",
+  "text_color": "#173f59",
+  "stroke_color": "#eef8fb",
+  "fonts": [
+    "NotoSans-Bold.ttf",
+    "DejaVuSans-Bold.ttf",
+    "Arial Bold.ttf",
+    "arialbd.ttf"
+  ],
+  "font_min": 0.018,
+  "font_max": 0.055,
+  "stroke_width": 0.0015,
+  "background_pattern": "gradient",
+  "illustrations": [
+    {
+      "id": "winter_1",
+      "path": "assets/winter_1.png"
+    },
+    {
+      "id": "winter_2",
+      "path": "assets/winter_2.png"
+    },
+    {
+      "id": "winter_3",
+      "path": "assets/winter_3.png"
+    },
+    {
+      "id": "winter_4",
+      "path": "assets/winter_4.png"
+    }
+  ],
+  "frame": "assets/frame.png",
+  "preferred_layouts": [
+    "sidebar_center",
+    "sidebar_top"
+  ]
+}

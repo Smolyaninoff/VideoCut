@@ -23,10 +23,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     edit.add_argument("--music", type=Path)
     edit.add_argument("--no-overlap", action="store_true", help="сохранить перекрытия между видео")
     edit.add_argument("--profile", choices=("square_vk", "vertical"))
-    edit.add_argument("--layout", choices=("sidebar",))
+    edit.add_argument("--layout", choices=("sidebar", "auto", "sidebar_vertical", "sidebar_top", "sidebar_center", "festive_frame", "sidebar_minimal", "sidebar_collage"))
     edit.add_argument("--title", default=None, help="заголовок в левой полосе")
     edit.add_argument("--title-orientation", choices=("horizontal", "vertical"), default="horizontal")
     edit.add_argument("--template", type=Path, help="путь к JSON-конфигурации sidebar")
+    edit.add_argument("--theme", choices=("neutral", "winter", "autumn", "halloween", "drawing", "english", "animals", "mother_day"))
+    edit.add_argument("--subtitle", default="", help="подзаголовок, например возрастная группа")
+    edit.add_argument("--topic", default="", help="необязательная тема занятия для выбора композиции")
+    edit.add_argument("--seed", type=int, help="seed воспроизводимого выбора композиции")
     edit.add_argument("--order", choices=("input", "capture"), default="capture")
     edit.add_argument("--output", "-o", type=Path, required=True)
     edit.add_argument("inputs", nargs="+", type=Path)
@@ -46,13 +50,35 @@ def main(argv: list[str] | None = None) -> int:
         ff = FFmpeg()
         size = SIZES[args.quality]
         if args.command == "render":
-            formatted = args.layout == "sidebar" or args.profile == "square_vk" or args.title is not None or args.template is not None
+            formatted = bool(args.layout or args.theme or args.profile == "square_vk" or args.title is not None or args.template is not None or args.subtitle)
             if formatted and args.profile == "vertical":
                 raise FFmpegError("Шаблон sidebar доступен для квадратного профиля.")
             sidebar = None
             if formatted:
-                from .sidebar import load_sidebar
-                sidebar = load_sidebar(args.template, args.title or "", args.title_orientation)
+                library = bool(args.theme or (args.layout and args.layout != "sidebar"))
+                if library and args.template:
+                    raise FFmpegError("Старый --template нельзя совмещать с выбором библиотеки тем и композиций.")
+                if library:
+                    from .design import load_design
+                    aspect = None
+                    if args.layout == "auto" or not args.layout:
+                        for path in args.inputs:
+                            try:
+                                if path.suffix.lower() not in {'.mov', '.mp4'}:
+                                    continue
+                                data = ff.probe(path, 'mov')
+                                stream = next(s for s in data['streams'] if s.get('codec_type') == 'video')
+                                w, h = stream['width'], stream['height']
+                                rotation = next((s.get('rotation', 0) for s in stream.get('side_data_list', []) if 'rotation' in s), 0)
+                                aspect = (h / w) if abs(rotation) % 180 == 90 else (w / h)
+                                break
+                            except (FFmpegError, OSError, StopIteration, KeyError, TypeError, ZeroDivisionError):
+                                continue
+                    sidebar = load_design(args.layout if args.layout and args.layout != 'sidebar' else 'auto', args.theme or 'neutral', args.title or '', subtitle=args.subtitle, seed=args.seed, aspect=aspect, topic=args.topic)
+                else:
+                    from .sidebar import load_sidebar
+                    title = '\n'.join(x for x in (args.title or '', args.subtitle) if x)
+                    sidebar = load_sidebar(args.template, title, args.title_orientation)
                 size = (720, 720) if args.quality == "preview" else (1440, 1440)
         if args.command == "doctor":
             print(f"{platform.system()} {platform.machine()}, Python {platform.python_version()}")

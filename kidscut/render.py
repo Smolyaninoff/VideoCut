@@ -246,10 +246,13 @@ def assemble(
         work = Path(tmp)
         sidebar_image = None
         used_assets = []
+        font_info = {}
         if sidebar is not None:
             from .sidebar import build_overlay
             sidebar_image = work / "sidebar.png"
-            build_overlay(sidebar, size, sidebar_image, warn=warn, used_assets=used_assets)
+            if sidebar.design and (sidebar.design['missing_assets'] or sidebar.design['unfilled_required_slots']):
+                warn("Некоторые иллюстрации отсутствуют или повреждены; доступное оформление сохранено.")
+            build_overlay(sidebar, size, sidebar_image, warn=warn, used_assets=used_assets, font_info=font_info)
         segments = []
         scenes = []
         overlap_events = []
@@ -349,6 +352,9 @@ def assemble(
         if sidebar is not None:
             plan["layout"] = {"config": sidebar.config, "title": sidebar.title,
                               "title_orientation": sidebar.orientation, "assets": used_assets}
+            if sidebar.design:
+                plan["layout"].update(sidebar.design)
+                plan["layout"]["font"] = font_info
         plan_path = output.with_suffix(".plan.json")
         staged_plan = work / "plan.json"
         staged_plan.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

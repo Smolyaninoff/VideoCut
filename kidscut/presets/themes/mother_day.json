@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "mother_day",
+  "description": "День матери",
+  "tags": [
+    "mother_day",
+    "мама",
+    "матери",
+    "цветы"
+  ],
+  "background": "#fff1f4",
+  "sidebar_color": "#f4c5d5",
+  "secondary_color": "#ffe0e8",
+  "text_color": "#63334e",
+  "stroke_color": "#fff1f4",
+  "fonts": [
+    "NotoSans-Bold.ttf",
+    "DejaVuSans-Bold.ttf",
+    "Arial Bold.ttf",
+    "arialbd.ttf"
+  ],
+  "font_min": 0.018,
+  "font_max": 0.055,
+  "stroke_width": 0.0015,
+  "background_pattern": "dots",
+  "illustrations": [
+    {
+      "id": "mother_day_1",
+      "path": "assets/mother_day_1.png"
+    },
+    {
+      "id": "mother_day_2",
+      "path": "assets/mother_day_2.png"
+    },
+    {
+      "id": "mother_day_3",
+      "path": "assets/mother_day_3.png"
+    },
+    {
+      "id": "mother_day_4",
+      "path": "assets/mother_day_4.png"
+    }
+  ],
+  "frame": "assets/frame.png",
+  "preferred_layouts": [
+    "festive_frame",
+    "sidebar_top"
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "id": "festive_frame",
+  "video_rect": [
+    0.18,
+    0.18,
+    0.64,
+    0.8
+  ],
+  "title_rect": [
+    0.15,
+    0.025,
+    0.7,
+    0.13
+  ],
+  "orientation": "horizontal",
+  "slots": [
+    {
+      "id": "illustration_1",
+      "kind": "sticker",
+      "rect": [
+        0.015,
+        0.2,
+        0.14,
+        0.18
+      ],
+      "required": false
+    },
+    {
+      "id": "illustration_4",
+      "kind": "sticker",
+      "rect": [
+        0.845,
+        0.2,
+        0.14,
+        0.18
+      ],
+      "required": false
+    },
+    {
+      "id": "illustration_2",
+      "kind": "sticker",
+      "rect": [
+        0.015,
+        0.42,
+        0.14,
+        0.18
+      ],
+      "required": false
+    },
+    {
+      "id": "illustration_5",
+      "kind": "sticker",
+      "rect": [
+        0.845,
+        0.42,
+        0.14,
+        0.18
+      ],
+      "required": false
+    },
+    {
+      "id": "illustration_3",
+      "kind": "sticker",
+      "rect": [
+        0.015,
+        0.66,
+        0.14,
+        0.18
+      ],
+      "required": false
+    },
+    {
+      "id": "illustration_6",
+      "kind": "sticker",
+      "rect": [
+        0.845,
+        0.66,
+        0.14,
+        0.18
+      ],
+      "required": false
+    }
+  ],
+  "background_slot": [
+    0,
+    0,
+    1,
+    1
+  ],
+  "frame_slot": [
+    0,
+    0,
+    1,
+    1
+  ]
+}

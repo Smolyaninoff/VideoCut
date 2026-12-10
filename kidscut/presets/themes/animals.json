@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "animals",
+  "description": "Животные",
+  "tags": [
+    "animals",
+    "животные",
+    "звери"
+  ],
+  "background": "#f5f6e8",
+  "sidebar_color": "#c6dfa7",
+  "secondary_color": "#e4f0cb",
+  "text_color": "#304727",
+  "stroke_color": "#f5f6e8",
+  "fonts": [
+    "NotoSans-Bold.ttf",
+    "DejaVuSans-Bold.ttf",
+    "Arial Bold.ttf",
+    "arialbd.ttf"
+  ],
+  "font_min": 0.018,
+  "font_max": 0.055,
+  "stroke_width": 0.0015,
+  "background_pattern": "gradient",
+  "illustrations": [
+    {
+      "id": "animals_1",
+      "path": "assets/animals_1.png"
+    },
+    {
+      "id": "animals_2",
+      "path": "assets/animals_2.png"
+    },
+    {
+      "id": "animals_3",
+      "path": "assets/animals_3.png"
+    },
+    {
+      "id": "animals_4",
+      "path": "assets/animals_4.png"
+    }
+  ],
+  "frame": "assets/frame.png",
+  "preferred_layouts": [
+    "sidebar_center",
+    "sidebar_top"
+  ]
+}

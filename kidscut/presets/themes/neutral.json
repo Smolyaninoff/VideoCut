@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "neutral",
+  "description": "Спокойная универсальная тема",
+  "tags": [
+    "neutral",
+    "универсальная"
+  ],
+  "background": "#f8f3e9",
+  "sidebar_color": "#bcd6c4",
+  "secondary_color": "#d4e5cf",
+  "text_color": "#263f38",
+  "stroke_color": "#f8f3e9",
+  "fonts": [
+    "NotoSans-Bold.ttf",
+    "DejaVuSans-Bold.ttf",
+    "Arial Bold.ttf",
+    "arialbd.ttf"
+  ],
+  "font_min": 0.018,
+  "font_max": 0.055,
+  "stroke_width": 0.0015,
+  "background_pattern": "gradient",
+  "illustrations": [
+    {
+      "id": "neutral_1",
+      "path": "assets/neutral_1.png"
+    },
+    {
+      "id": "neutral_2",
+      "path": "assets/neutral_2.png"
+    },
+    {
+      "id": "neutral_3",
+      "path": "assets/neutral_3.png"
+    },
+    {
+      "id": "neutral_4",
+      "path": "assets/neutral_4.png"
+    }
+  ],
+  "frame": "assets/frame.png",
+  "preferred_layouts": [
+    "sidebar_center",
+    "sidebar_top"
+  ]
+}
