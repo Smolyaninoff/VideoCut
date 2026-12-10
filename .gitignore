@@ -70,3 +70,19 @@ __pycache__/
 .coverage
 .DS_Store
 Thumbs.db
+
+# Private ML artifacts and environments
+.venv-ml/
+.venv-ml-isolated/
+/datasets/
+/models/
+/reports/
+/private_experiments/
+.ipynb_checkpoints/
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.safetensors
+*.npy
+*.npz
