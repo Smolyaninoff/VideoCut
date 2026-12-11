@@ -49,6 +49,8 @@ def warn(message: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .config import load_dotenv
+    load_dotenv()
     args = parse_args(argv)
     try:
         ff = FFmpeg()
