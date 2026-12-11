@@ -4,3 +4,6 @@ transformers==4.44.2
 numpy==1.26.4
 Pillow==10.4.0
 safetensors==0.4.5
+# Local SVG preview and optional transparent-sheet component proposals
+resvg_py==0.5.0
+opencv-python-headless==4.11.0.86

@@ -1,0 +1,45 @@
+import argparse,json,sqlite3
+from pathlib import Path
+from assetlib.catalog import import_asset,approve
+from assetlib.search import list_assets,search,cohesive,vectors
+
+DEFAULT=Path('storage/assets/library_c13')
+def import_likes(root):
+ stats={}; misses=0
+ for base in (Path('storage/assets/c12b'),Path('storage/assets/c12d_holdout')):
+  data=json.loads((base/'ranked.json').read_text());db=sqlite3.connect(base/'ratings.sqlite3');likes={(t,s) for t,s in db.execute("select topic,sha256 from ratings where decision='like'")};db.close();seen=set()
+  for topic in data['topics']:
+   for r in topic['candidates']:
+    key=(topic['topic'],r['sha256'])
+    if key not in likes:continue
+    seen.add(key)
+    meta={'topics':[topic.get('title',str(topic['topic']))],'objects':[],'style':r.get('style_label','unknown'),'collection':r.get('collection','unknown'),'source':r.get('source_url'),'author':r.get('author'),'license':r.get('license','unverified'),'review':'liked; rights unverified','round':base.name,'original_uid':r['uid']}
+    try: result=import_asset(root,Path(r['image']),meta);stats[result['status']]=stats.get(result['status'],0)+1
+    except (OSError,ValueError) as e: print('import failed',r['uid'],type(e).__name__);misses+=1
+  misses+=len(likes-seen)
+ print(json.dumps({'status':stats,'missing':misses}))
+
+def main():
+ p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=DEFAULT);sub=p.add_subparsers(dest='cmd',required=True)
+ sub.add_parser('import-likes'); imp=sub.add_parser('import');imp.add_argument('file',type=Path);imp.add_argument('--metadata',type=Path,required=True)
+ appr=sub.add_parser('approve');appr.add_argument('sha');appr.add_argument('--license',required=True);appr.add_argument('--evidence',required=True);appr.add_argument('--source',required=True);appr.add_argument('--reviewer',required=True)
+ li=sub.add_parser('list');li.add_argument('--candidates',action='store_true')
+ ind=sub.add_parser('index');ind.add_argument('--candidates',action='store_true')
+ se=sub.add_parser('search');se.add_argument('--candidates',action='store_true');se.add_argument('--limit',type=int,default=10);se.add_argument('--object',action='append',required=True)
+ spl=sub.add_parser('split');spl.add_argument('file',type=Path);spl.add_argument('--output',type=Path,required=True)
+ a=p.parse_args()
+ if a.cmd=='import-likes':return import_likes(a.root)
+ if a.cmd=='import':print(json.dumps(import_asset(a.root,a.file,json.loads(a.metadata.read_text())),ensure_ascii=False));return
+ if a.cmd=='approve':approve(a.root,a.sha,license_name=a.license,license_url=a.evidence,source=a.source,reviewer=a.reviewer);print('approved');return
+ if a.cmd=='list':print(json.dumps(list_assets(a.root,a.candidates),ensure_ascii=False,indent=2));return
+ if a.cmd=='index':
+  from experiments.clip_ranking import Backend
+  rows=list_assets(a.root,a.candidates)
+  if rows:vectors(rows,a.root,Backend('storage/models/clip-vit-b32'))
+  print('indexed',len(rows));return
+ if a.cmd=='search':
+  found=search(a.root,a.object,include_candidates=a.candidates,limit=a.limit);print(json.dumps({'results':found,'cohesive':cohesive(found)},ensure_ascii=False,indent=2));return
+ if a.cmd=='split':
+  from assetlib.split import split_sheet
+  print(json.dumps(split_sheet(a.file,a.output),ensure_ascii=False));return
+if __name__=='__main__':main()
