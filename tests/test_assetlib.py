@@ -14,7 +14,7 @@ class FakeBackend:
 class Tests(unittest.TestCase):
  def test_gating_and_dedup(self):
   with tempfile.TemporaryDirectory() as d:
-   root=Path(d)/'lib';f=Path(d)/"кириллица ' a.png";Image.new('RGBA',(16,16),(255,0,0,255)).save(f);meta={'topics':['space'],'style':'book','collection':'one'}
+   root=Path(d)/'lib';f=Path(d)/"кириллица ' a.png";Image.new('RGBA',(512,512),(255,0,0,255)).save(f);meta={'topics':['space'],'style':'book','collection':'one'}
    x=import_asset(root,f,meta);self.assertEqual(x['status'],'imported');self.assertEqual(import_asset(root,f,meta)['status'],'exact_duplicate');self.assertEqual(list_assets(root),[])
    with self.assertRaises(ValueError):approve(root,x['sha'],license_name='',license_url='u',source='s',reviewer='r')
    approve(root,x['sha'],license_name='CC0',license_url='evidence',source='own',reviewer='owner');self.assertEqual(len(list_assets(root)),1)
@@ -22,7 +22,9 @@ class Tests(unittest.TestCase):
    class NoCompute(FakeBackend):
     def images(self,imgs): raise AssertionError('embedding unexpectedly recomputed')
     def texts(self,texts): raise AssertionError('text unexpectedly recomputed')
-   self.assertEqual(search(root,['a red object'],backend=NoCompute(),cache=Path(d)/'cache'),result)
+   from unittest.mock import patch
+   with patch('assetlib.search.preview',side_effect=AssertionError('cached image was decoded')):
+    self.assertEqual(search(root,['a red object'],backend=NoCompute(),cache=Path(d)/'cache'),result)
  def test_unsafe_svg_and_corrupt(self):
   with self.assertRaises(ValueError):preview(b'<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>','.svg')
   with self.assertRaises(ValueError):preview(b'<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil"/></svg>','.svg')

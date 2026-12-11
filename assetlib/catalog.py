@@ -43,7 +43,12 @@ def fingerprint(im):
  a=np.asarray(im.resize((32,32)).convert('RGB'),dtype=np.int16);g=np.asarray(im.convert('L').resize((9,8)));h=sum(int(v)<<i for i,v in enumerate((g[:,1:]>g[:,:-1]).flat));return a,h
 
 def import_asset(root,path,metadata):
- root=Path(root);path=Path(path);data=path.read_bytes();sha=hashlib.sha256(data).hexdigest();im,fmt,n,(w,h)=preview(data,path.suffix)
+ root=Path(root);path=Path(path);metadata=dict(metadata)
+ collection=metadata.get('collection')
+ if isinstance(collection,str) and collection.strip().lower() in ('pixabay','clipart','clipart.free','openverse','openclipart','wikimedia'):
+  metadata['provider_category']=collection;metadata['collection']='unknown'
+ if path.stat().st_size>MAX_BYTES:raise ValueError('file exceeds size limit')
+ data=path.read_bytes();sha=hashlib.sha256(data).hexdigest();im,fmt,n,(w,h)=preview(data,path.suffix)
  db=open_catalog(root)
  try:
   row=db.execute('SELECT sha FROM assets WHERE sha=?',(sha,)).fetchone()
@@ -62,11 +67,30 @@ def import_asset(root,path,metadata):
  finally:db.close()
 
 def approve(root,sha,*,license_name,license_url,source,reviewer):
- if not all(isinstance(s,str) and s.strip() for s in (license_name,license_url,source,reviewer)): raise ValueError('rights evidence and reviewer required')
+ return approve_batch(root,[sha],license_name=license_name,license_url=license_url,source=source,reviewer=reviewer)
+
+def inspect_file(root,row,min_dimension=512):
+ """Inspect bytes, not provider metadata; SVG is vector and has no intrinsic pixel resolution."""
+ path=Path(root)/'blobs'/row['filename'];data=path.read_bytes()
+ if hashlib.sha256(data).hexdigest()!=row['sha']:raise ValueError('catalog file integrity mismatch')
+ if row['format']=='SVG':return {'width':None,'height':None,'transparent_fraction':None,'resolution_status':'vector_scalable','production_suitable':True}
+ with Image.open(io.BytesIO(data)) as im:
+  im.seek(0);im.load();rgba=ImageOps.exif_transpose(im).convert('RGBA');hist=rgba.getchannel('A').histogram();total=rgba.width*rgba.height
+  fraction=sum(hist[:255])/total;visible=sum(hist[1:])/total
+  return {'width':rgba.width,'height':rgba.height,'transparent_fraction':fraction,'visible_fraction':visible,'resolution_status':'sufficient' if min(rgba.size)>=min_dimension else 'too_small','production_suitable':min(rgba.size)>=min_dimension and visible>0}
+
+def approve_batch(root,shas,*,license_name,license_url,source,reviewer,min_dimension=512):
+ if min_dimension < 512:raise ValueError('minimum dimension cannot be below 512')
+ if not shas or len(set(shas))!=len(shas):raise ValueError('unique asset identifiers required')
+ if not all(isinstance(s,str) and s.strip() for s in (license_name,license_url,source,reviewer)):raise ValueError('rights evidence and reviewer required')
  db=open_catalog(root)
  try:
-  row=db.execute('SELECT metadata FROM assets WHERE sha=?',(sha,)).fetchone()
-  if not row:raise KeyError('unknown asset')
-  meta=json.loads(row['metadata']);meta['rights']={'license':license_name,'evidence':license_url,'source':source,'reviewer':reviewer}
-  db.execute("UPDATE assets SET metadata=?,state='approved' WHERE sha=?",(json.dumps(meta,ensure_ascii=False),sha));db.commit()
+  updates=[]
+  for sha in shas:
+   row=db.execute('SELECT * FROM assets WHERE sha=?',(sha,)).fetchone()
+   if not row:raise KeyError('unknown asset')
+   quality=inspect_file(root,row,min_dimension)
+   if not quality['production_suitable']:raise ValueError('asset resolution not confirmed sufficient; approval refused')
+   meta=json.loads(row['metadata']);meta['rights']={'license':license_name,'evidence':license_url,'source':source,'reviewer':reviewer};meta['quality_at_approval']=quality;updates.append((json.dumps(meta,ensure_ascii=False),sha))
+  with db:db.executemany("UPDATE assets SET metadata=?,state='approved' WHERE sha=?",updates)
  finally:db.close()

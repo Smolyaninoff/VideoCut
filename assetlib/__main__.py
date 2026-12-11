@@ -1,6 +1,6 @@
 import argparse,json,sqlite3
 from pathlib import Path
-from assetlib.catalog import import_asset,approve
+from assetlib.catalog import import_asset,approve,approve_batch,inspect_file,open_catalog
 from assetlib.search import list_assets,search,cohesive,vectors
 
 DEFAULT=Path('storage/assets/library_c13')
@@ -13,7 +13,7 @@ def import_likes(root):
     key=(topic['topic'],r['sha256'])
     if key not in likes:continue
     seen.add(key)
-    meta={'topics':[topic.get('title',str(topic['topic']))],'objects':[],'style':r.get('style_label','unknown'),'collection':r.get('collection','unknown'),'source':r.get('source_url'),'author':r.get('author'),'license':r.get('license','unverified'),'review':'liked; rights unverified','round':base.name,'original_uid':r['uid']}
+    meta={'topics':[topic.get('title',str(topic['topic']))],'objects':[],'style':r.get('style_label','unknown'),'collection':'unknown','provider_category':r.get('collection','unknown'),'source':r.get('source_url'),'author':r.get('author'),'license':r.get('license','unverified'),'review':'liked; rights unverified','round':base.name,'original_uid':r['uid']}
     try: result=import_asset(root,Path(r['image']),meta);stats[result['status']]=stats.get(result['status'],0)+1
     except (OSError,ValueError) as e: print('import failed',r['uid'],type(e).__name__);misses+=1
   misses+=len(likes-seen)
@@ -23,14 +23,30 @@ def main():
  p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=DEFAULT);sub=p.add_subparsers(dest='cmd',required=True)
  sub.add_parser('import-likes'); imp=sub.add_parser('import');imp.add_argument('file',type=Path);imp.add_argument('--metadata',type=Path,required=True)
  appr=sub.add_parser('approve');appr.add_argument('sha');appr.add_argument('--license',required=True);appr.add_argument('--evidence',required=True);appr.add_argument('--source',required=True);appr.add_argument('--reviewer',required=True)
+ batch=sub.add_parser('import-folder');batch.add_argument('folder',type=Path);batch.add_argument('--manifest',type=Path,required=True);batch.add_argument('--contact',type=Path,required=True)
+ apb=sub.add_parser('approve-batch');apb.add_argument('shas',nargs='+');apb.add_argument('--license',required=True);apb.add_argument('--evidence',required=True);apb.add_argument('--source',required=True);apb.add_argument('--reviewer',required=True)
+ inspect=sub.add_parser('inspect');inspect.add_argument('sha')
  li=sub.add_parser('list');li.add_argument('--candidates',action='store_true')
  ind=sub.add_parser('index');ind.add_argument('--candidates',action='store_true')
- se=sub.add_parser('search');se.add_argument('--candidates',action='store_true');se.add_argument('--limit',type=int,default=10);se.add_argument('--object',action='append',required=True)
- spl=sub.add_parser('split');spl.add_argument('file',type=Path);spl.add_argument('--output',type=Path,required=True)
+ se=sub.add_parser('search');se.add_argument('--candidates',action='store_true');se.add_argument('--limit',type=int,default=10);se.add_argument('--object',action='append',required=True);se.add_argument('--min-score',type=float,default=-1)
+ spl=sub.add_parser('split');spl.add_argument('file',type=Path);spl.add_argument('--output',type=Path,required=True);spl.add_argument('--mode',choices=('components','3x3','4x4'),default='components');spl.add_argument('--padding',type=int,default=4)
  a=p.parse_args()
  if a.cmd=='import-likes':return import_likes(a.root)
  if a.cmd=='import':print(json.dumps(import_asset(a.root,a.file,json.loads(a.metadata.read_text())),ensure_ascii=False));return
  if a.cmd=='approve':approve(a.root,a.sha,license_name=a.license,license_url=a.evidence,source=a.source,reviewer=a.reviewer);print('approved');return
+ if a.cmd=='import-folder':
+  from assetlib.batch import import_manifest,contact_sheet
+  if a.contact.exists():raise FileExistsError('contact sheet already exists')
+  result=import_manifest(a.root,a.folder,a.manifest);contact_sheet(a.root,result,a.contact);print(json.dumps(result,ensure_ascii=False,indent=2));return
+ if a.cmd=='approve-batch':approve_batch(a.root,a.shas,license_name=a.license,license_url=a.evidence,source=a.source,reviewer=a.reviewer);print('approved',len(a.shas));return
+ if a.cmd=='inspect':
+  db=open_catalog(a.root)
+  try:
+   row=db.execute('SELECT * FROM assets WHERE sha=?',(a.sha,)).fetchone()
+   if row is None:raise KeyError('unknown asset')
+   print(json.dumps(inspect_file(a.root,row),indent=2))
+  finally:db.close()
+  return
  if a.cmd=='list':print(json.dumps(list_assets(a.root,a.candidates),ensure_ascii=False,indent=2));return
  if a.cmd=='index':
   from experiments.clip_ranking import Backend
@@ -38,8 +54,8 @@ def main():
   if rows:vectors(rows,a.root,Backend('storage/models/clip-vit-b32'))
   print('indexed',len(rows));return
  if a.cmd=='search':
-  found=search(a.root,a.object,include_candidates=a.candidates,limit=a.limit);print(json.dumps({'results':found,'cohesive':cohesive(found)},ensure_ascii=False,indent=2));return
+  found=search(a.root,a.object,include_candidates=a.candidates,limit=a.limit,min_score=a.min_score);print(json.dumps({'results':found,'cohesive':cohesive(found)},ensure_ascii=False,indent=2));return
  if a.cmd=='split':
   from assetlib.split import split_sheet
-  print(json.dumps(split_sheet(a.file,a.output),ensure_ascii=False));return
+  print(json.dumps(split_sheet(a.file,a.output,mode=a.mode,padding=a.padding),ensure_ascii=False));return
 if __name__=='__main__':main()
