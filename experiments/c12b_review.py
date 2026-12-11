@@ -16,7 +16,7 @@ def load_items(root):
         for r in topic['candidates']:
             path=Path(r['image']).resolve()
             if not path.is_relative_to(Path('storage/assets').resolve()) or not path.is_file(): continue
-            items.append({'topic':topic['topic'],'uid':r['uid'],'sha256':r['sha256'],'image':path})
+            items.append({'topic':topic['topic'],'title':topic.get('title'),'uid':r['uid'],'sha256':r['sha256'],'image':path})
     random.Random(42012).shuffle(items)
     return items
 
@@ -50,7 +50,7 @@ def serve(root,port):
             except ValueError: idx=0
             item=items[idx]; row=db.execute('SELECT decision FROM ratings WHERE topic=? AND sha256=?',(item['topic'],item['sha256'])).fetchone()
             labels={'like':'нравится','dislike':'не нравится','skip':'пропущено'}; current=labels.get(row[0],'ещё не оценено') if row else 'ещё не оценено'
-            page=f'''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Оценка иллюстраций</title><style>body{{font:18px sans-serif;max-width:680px;margin:2em auto;padding:0 1em}}img{{display:block;max-width:100%;height:330px;object-fit:contain;background:#eee}}button,a{{font-size:18px;padding:12px;display:inline-block}}.actions{{display:flex;flex-wrap:wrap;gap:8px}}</style><h1>{html.escape(titles[item['topic']])}</h1><p>{idx+1} / {len(items)} · {html.escape(item['uid'])}</p><img src="/image?i={idx}" alt="Иллюстрация для оценки"><p>Ваше решение: {current}</p><form method="post" action="/"><input type="hidden" name="token" value="{token}"><input type="hidden" name="i" value="{idx}"><div class="actions"><button name="decision" value="like">Нравится</button><button name="decision" value="dislike">Не нравится</button><button name="decision" value="skip">Пропустить</button></div></form><p><a href="/?i={max(0,idx-1)}">← Назад</a><a href="/?i={min(len(items)-1,idx+1)}">Далее →</a></p></html>'''
+            page=f'''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Оценка иллюстраций</title><style>body{{font:18px sans-serif;max-width:680px;margin:2em auto;padding:0 1em}}img{{display:block;max-width:100%;height:330px;object-fit:contain;background:#eee}}button,a{{font-size:18px;padding:12px;display:inline-block}}.actions{{display:flex;flex-wrap:wrap;gap:8px}}</style><h1>{html.escape(item['title'] or titles[item['topic']])}</h1><p>{idx+1} / {len(items)} · {html.escape(item['uid'])}</p><img src="/image?i={idx}" alt="Иллюстрация для оценки"><p>Ваше решение: {current}</p><form method="post" action="/"><input type="hidden" name="token" value="{token}"><input type="hidden" name="i" value="{idx}"><div class="actions"><button name="decision" value="like">Нравится</button><button name="decision" value="dislike">Не нравится</button><button name="decision" value="skip">Пропустить</button></div></form><p><a href="/?i={max(0,idx-1)}">← Назад</a><a href="/?i={min(len(items)-1,idx+1)}">Далее →</a></p></html>'''
             return self.respond(200,page.encode(),'text/html; charset=utf-8')
         def do_POST(self):
             if not self.valid_host() or urlparse(self.path).path!='/': return self.respond(403,b'Forbidden','text/plain')
