@@ -87,3 +87,4 @@ Thumbs.db
 *.safetensors
 *.npy
 *.npz
+.venv-clip/

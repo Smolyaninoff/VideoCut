@@ -1,0 +1,6 @@
+# Experimental CPU environment for macOS Intel / Python 3.12
+torch==2.2.2
+transformers==4.44.2
+numpy==1.26.4
+Pillow==10.4.0
+safetensors==0.4.5
