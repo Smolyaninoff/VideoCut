@@ -157,3 +157,22 @@ python3 -m scripts.design_previews --output-dir outputs/design_previews
 ## Эксперимент CLIP
 
 Изолированное исследование ранжирования ассетов и ограничения описаны в [EXPERIMENTS.md](EXPERIMENTS.md). Оно не подключено к монтажёру; стандартное окружение не требует CLIP.
+
+## Исследовательский интерфейс ML-ранжирования
+
+`kidscut.preference_ranking.rank_candidates` принимает `Candidate(asset_id, embedding, semantic, style, colorfulness)`, стратегию `clip`, `preference` или `hybrid`, необязательный уже загруженный доверенный estimator с `decision_function` и `clip_weight`. Embedding — 512 чисел, извлекаемых локально совместимым CLIP; при preference/hybrid estimator принимает 514 признаков: embedding, semantic, style. Возвращаются `(список RankedCandidate, предупреждение)`. Поле `reasons` перечисляет предварительные причины недопуска; вызывающая сторона обязана не выбирать такие результаты. При отсутствии или сбое estimator весь вызов возвращает CLIP fallback и предупреждение. Нет автоматического скачивания, загрузки моделей, сохранения решений или подключения к рендеру.
+
+Результаты не подтверждают релевантность, безопасность, качество или права на публикацию. Sigmoid margin не калиброван как вероятность. Ранжирование в отчёте C1.2d использовало сырые scores без учёта приоритета фильтра допуска; интерфейс сортирует допущенные результаты выше отклонённых, поэтому его порядок может отличаться. Подробности и экспериментальные параметры — в [EXPERIMENTS.md](EXPERIMENTS.md).
+
+Пример вызова, когда вызывающая сторона уже получила локальные признаки:
+
+```python
+from kidscut.preference_ranking import Candidate, rank_candidates
+
+# embedding, semantic, style и colorfulness получены локально для этого файла.
+candidates = [Candidate('asset-1', embedding, semantic, style, colorfulness)]
+ranked, warning = rank_candidates(candidates, strategy='clip')
+eligible = [item for item in ranked if not item.reasons]
+```
+
+Для `preference` или `hybrid` передайте `estimator=...`; контракт модели и ограничения результата описаны выше. Списки пустых кандидатов допустимы. Не используйте идентификаторы детей или приватные данные в идентификаторах ассетов и логах.
