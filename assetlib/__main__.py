@@ -29,7 +29,7 @@ def main():
  li=sub.add_parser('list');li.add_argument('--candidates',action='store_true')
  ind=sub.add_parser('index');ind.add_argument('--candidates',action='store_true')
  se=sub.add_parser('search');se.add_argument('--candidates',action='store_true');se.add_argument('--limit',type=int,default=10);se.add_argument('--object',action='append',required=True);se.add_argument('--min-score',type=float,default=-1)
- spl=sub.add_parser('split');spl.add_argument('file',type=Path);spl.add_argument('--output',type=Path,required=True);spl.add_argument('--mode',choices=('components','3x3','4x4'),default='components');spl.add_argument('--padding',type=int,default=4)
+ spl=sub.add_parser('split');spl.add_argument('file',type=Path);spl.add_argument('--output',type=Path,required=True);spl.add_argument('--mode',choices=('components','3x3','4x4','adaptive-3x3','adaptive-4x4'),default='components');spl.add_argument('--padding',type=int,default=4)
  a=p.parse_args()
  if a.cmd=='import-likes':return import_likes(a.root)
  if a.cmd=='import':print(json.dumps(import_asset(a.root,a.file,json.loads(a.metadata.read_text())),ensure_ascii=False));return
@@ -57,5 +57,9 @@ def main():
   found=search(a.root,a.object,include_candidates=a.candidates,limit=a.limit,min_score=a.min_score);print(json.dumps({'results':found,'cohesive':cohesive(found)},ensure_ascii=False,indent=2));return
  if a.cmd=='split':
   from assetlib.split import split_sheet
-  print(json.dumps(split_sheet(a.file,a.output,mode=a.mode,padding=a.padding),ensure_ascii=False));return
+  if a.mode.startswith('adaptive-'):
+   from assetlib.adaptive import split
+   result=split(a.file,a.output,n=int(a.mode[-3]),padding=a.padding)
+  else: result=split_sheet(a.file,a.output,mode=a.mode,padding=a.padding)
+  print(json.dumps(result,ensure_ascii=False));return
 if __name__=='__main__':main()

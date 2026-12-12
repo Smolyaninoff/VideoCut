@@ -19,7 +19,7 @@ def import_manifest(root,directory,manifest):
   if not isinstance(item.get('name'),str) or not item['name'].strip() or not isinstance(item.get('tags'),list) or not all(isinstance(x,str) for x in item['tags']):raise ValueError('name and tags required')
  # Validate complete manifest before mutation.
  for item in items:
-  meta={**common,'name':item['name'],'objects':item['tags'],'topics':item.get('topics',[]),'provenance_type':common.get('provenance_type','unspecified')}
+  meta={**common,'name':item['name'],'asset_type':item.get('type','illustration'),'objects':item['tags'],'topics':item.get('topics',[]),'provenance_type':common.get('provenance_type','unspecified')}
   result=import_asset(root,directory/item['file'],meta);results.append({'file':item['file'],**result})
  return results
 
