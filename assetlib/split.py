@@ -1,6 +1,7 @@
 """Propose transparent objects for mandatory visual review."""
 from pathlib import Path
 import json
+import hashlib
 import cv2
 import numpy as np
 from PIL import Image,ImageOps
@@ -30,5 +31,5 @@ def split_sheet(path,output,mode='components',padding=4):
   for i,box in enumerate(boxes):
    crop=crop_alpha(rgba.crop(box),padding)
    if crop is not None:
-    name=f'{i+1:03d}.png';crop.save(output/name);proposals.append({'file':name,'source_box':box})
- (output/'review.json').write_text(json.dumps({'source':str(path),'status':'unreviewed','mode':mode,'padding':padding,'proposals':proposals},indent=2));return {'components':len(proposals),'review_required':True}
+    name=f'{i+1:03d}.png';crop.save(output/name);proposals.append({'file':name,'source_box':box,'sha256':hashlib.sha256((output/name).read_bytes()).hexdigest(),'issues':['grid_boundary_review' if mode!='components' else 'component_review']})
+ (output/'review.json').write_text(json.dumps({'source':str(path),'status':'ambiguous','mode':mode,'padding':padding,'issues':{str(int(x['file'][:3])):x['issues'] for x in proposals},'proposals':proposals},indent=2));return {'components':len(proposals),'review_required':True}

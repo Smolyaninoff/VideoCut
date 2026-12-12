@@ -29,6 +29,9 @@ class Tests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);sheets=[];manifests=[]
    for i in range(2):
-    p=d/f'{i}.png';im=Image.new('RGBA',(90,90));ImageDraw.Draw(im).rectangle((2,2,12,12),fill=('red','blue')[i]);im.save(p);sheets.append(p)
-    m=d/f'{i}.json';m.write_text(json.dumps({'set':{'source':'ChatGPT','collection':f'set{i}','style':'watercolor'},'items':[{'file':'001.png','name':'object','tags':['x']}]}));manifests.append(m)
+    p=d/f'{i}.png';im=Image.new('RGBA',(90,90));draw=ImageDraw.Draw(im)
+    for cell in range(9):
+     x=cell%3*30+3;y=cell//3*30+3;draw.rectangle((x,y,x+12,y+12),fill=('red','blue')[i])
+    im.save(p);sheets.append(p)
+    m=d/f'{i}.json';m.write_text(json.dumps({'set':{'source':'ChatGPT','collection':f'set{i}','style':'watercolor'},'items':[{'file':f'{j:03}.png','name':'object','tags':['x']} for j in range(1,10)]}));manifests.append(m)
    r=prepare_sheets(d/'library',sheets,manifests,d/'output');self.assertEqual(len(r),2);self.assertTrue((d/'output/002_contact.png').exists())

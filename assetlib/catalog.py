@@ -48,7 +48,12 @@ def import_asset(root,path,metadata):
  if isinstance(collection,str) and collection.strip().lower() in ('pixabay','clipart','clipart.free','openverse','openclipart','wikimedia'):
   metadata['provider_category']=collection;metadata['collection']='unknown'
  if path.stat().st_size>MAX_BYTES:raise ValueError('file exceeds size limit')
- data=path.read_bytes();sha=hashlib.sha256(data).hexdigest();im,fmt,n,(w,h)=preview(data,path.suffix)
+ data=path.read_bytes();sha=hashlib.sha256(data).hexdigest()
+ review=path.parent/'review.json'
+ if review.exists():
+  report=json.loads(review.read_text());items={x['file']:x for x in report.get('proposals',[])};entry=items.get(path.name,{})
+  if report.get('status') not in ('ready_for_review','ambiguous') or entry.get('issues') or entry.get('sha256')!=sha:raise ValueError('segmentation not cleared: manual review required')
+ im,fmt,n,(w,h)=preview(data,path.suffix)
  db=open_catalog(root)
  try:
   row=db.execute('SELECT sha FROM assets WHERE sha=?',(sha,)).fetchone()

@@ -50,4 +50,4 @@ class FormatTests(unittest.TestCase):
   except ImportError: self.skipTest('opencv absent')
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'sheet.png';im=Image.new('RGBA',(40,20),(0,0,0,0));draw=ImageDraw.Draw(im);draw.rectangle((1,1,7,7),fill='red');draw.rectangle((25,2,31,8),fill='blue');im.save(p)
-   output=Path(d)/'proposals';r=split_sheet(p,output);self.assertEqual(r['components'],2);self.assertTrue(json.loads((output/'review.json').read_text())['status']=='unreviewed')
+   output=Path(d)/'proposals';r=split_sheet(p,output);self.assertEqual(r['components'],2);self.assertTrue(json.loads((output/'review.json').read_text())['status']=='ambiguous')

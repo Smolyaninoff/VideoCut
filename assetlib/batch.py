@@ -1,11 +1,21 @@
 """Import reviewed generated sets from explicit manifest, without assigning rights."""
 import json
+import hashlib
 from pathlib import Path
 from PIL import Image,ImageDraw
 from assetlib.catalog import import_asset,open_catalog
 
 def import_manifest(root,directory,manifest):
  directory=Path(directory).resolve();data=json.loads(Path(manifest).read_text());common=data.get('set',{});items=data['items'];results=[]
+ review_path=directory/'review.json'
+ if review_path.exists():
+  report=json.loads(review_path.read_text())
+  if report.get('status') not in ('ready_for_review','ambiguous'):raise ValueError('segmentation not cleared: manual review required')
+  expected={x['file']:x for x in report.get('proposals',[])}
+  for item in items:
+   file=directory/item['file'];record=expected.get(item['file'],{})
+   if record.get('issues'):raise ValueError('ambiguous segmentation: manual review required')
+   if file.name!=item['file'] or not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest()!=record.get('sha256'):raise ValueError('segmentation result missing or modified')
  if not isinstance(items,list) or not items:raise ValueError('manifest items required')
  for field in ('source','collection','style'):
   if not isinstance(common.get(field),str) or not common[field].strip():raise ValueError('set source, collection and style required')

@@ -24,6 +24,7 @@ def main():
  sub.add_parser('import-likes'); imp=sub.add_parser('import');imp.add_argument('file',type=Path);imp.add_argument('--metadata',type=Path,required=True)
  appr=sub.add_parser('approve');appr.add_argument('sha');appr.add_argument('--license',required=True);appr.add_argument('--evidence',required=True);appr.add_argument('--source',required=True);appr.add_argument('--reviewer',required=True)
  prep=sub.add_parser('prepare-sheets');prep.add_argument('--sheet',type=Path,action='append',required=True);prep.add_argument('--manifest',type=Path,action='append',required=True);prep.add_argument('--output',type=Path,required=True)
+ conf=sub.add_parser('confirm-segmentation');conf.add_argument('directory',type=Path);conf.add_argument('files',nargs='+');conf.add_argument('--reviewer',required=True)
  rev=sub.add_parser('review-batch');rev.add_argument('shas',nargs='+');rev.add_argument('--reviewer',required=True)
  batch=sub.add_parser('import-folder');batch.add_argument('folder',type=Path);batch.add_argument('--manifest',type=Path,required=True);batch.add_argument('--contact',type=Path,required=True)
  apb=sub.add_parser('approve-batch');apb.add_argument('shas',nargs='+');apb.add_argument('--license',required=True);apb.add_argument('--evidence',required=True);apb.add_argument('--source',required=True);apb.add_argument('--reviewer',required=True)
@@ -41,6 +42,9 @@ def main():
  if a.cmd=='prepare-sheets':
   from assetlib.batch import prepare_sheets
   print(json.dumps(prepare_sheets(a.root,a.sheet,a.manifest,a.output),ensure_ascii=False,indent=2));return
+ if a.cmd=='confirm-segmentation':
+  from assetlib.adaptive import confirm_review
+  confirm_review(a.directory,a.files,a.reviewer);print('segmentation review recorded; rights not confirmed');return
  if a.cmd=='review-batch':
   from assetlib.batch import review_batch
   review_batch(a.root,a.shas,a.reviewer);print('visually reviewed',len(a.shas));return
