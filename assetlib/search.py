@@ -1,6 +1,7 @@
 """CPU CLIP indexing and semantic retrieval for local, permission-gated assets."""
 import json
 import hashlib
+import re
 from pathlib import Path
 import numpy as np
 from experiments.clip_ranking import Backend,REVISION,cache_vectors
@@ -39,7 +40,7 @@ def vectors(rows,root,backend,cache=CACHE,batch_size=4):
   all_vectors.append(cache_vectors(cache,keys,compute))
  return np.concatenate(all_vectors) if all_vectors else np.empty((0,512),dtype=np.float32)
 
-def search(root,queries,*,include_candidates=False,limit=10,backend=None,cache=CACHE,min_score=-1):
+def search(root,queries,*,include_candidates=False,limit=10,backend=None,cache=CACHE,min_score=-1,hybrid=False,topic=None,asset_type=None,collection=None):
  if not -1<=min_score<=1:raise ValueError('min_score must be between -1 and 1')
  if not queries or any(not x.strip() for x in queries):raise ValueError('at least one nonempty query required')
  rows=list_assets(root,include_candidates)
@@ -48,7 +49,22 @@ def search(root,queries,*,include_candidates=False,limit=10,backend=None,cache=C
  texts=cache_vectors(cache,['text|'+REVISION+'|'+q for q in queries],lambda idx:backend.texts([queries[i] for i in idx]))
  out={}
  for query,t in zip(queries,texts):
-  scores=vec@t;out[query]=[{'sha':rows[i]['sha'],'score':float(scores[i]),'state':rows[i]['state'],'metadata':json.loads(rows[i]['metadata'])} for i in sorted((i for i in range(len(rows)) if scores[i]>=min_score),key=lambda i:(-scores[i],rows[i]['sha']))[:limit]]
+  scores=vec@t;results=[]
+  for i,r in enumerate(rows):
+   if scores[i]<min_score:continue
+   meta=json.loads(r['metadata']);contexts=[meta]+[x for x in meta.get('additional_contexts',[]) if isinstance(x,dict)]
+   def tokens(v):
+    if isinstance(v,list):v=' '.join(str(x) for x in v)
+    return set(re.findall(r'[^\W_]+',str(v or '').casefold()))
+   def match(needle,values):
+    q=tokens(needle);return len(q & tokens(values))/len(q) if q else 0
+   obj=max((match(query,[str(c.get('name',''))]+list(c.get('objects',[]))) for c in contexts),default=0)
+   theme=max((match(topic,c.get('topics',[])) for c in contexts),default=0)
+   typ=float(bool(asset_type) and any(str(c.get('asset_type','')).casefold()==asset_type.casefold() for c in contexts))
+   coll=float(bool(collection) and any(str(c.get('collection','')).casefold()==collection.casefold() for c in contexts))
+   score=(.55*((float(scores[i])+1)/2)+.25*obj+.1*theme+.05*typ+.05*coll) if hybrid else float(scores[i])
+   results.append({'sha':r['sha'],'score':score,'semantic':float(scores[i]),'object_match':obj,'topic_match':theme,'type_match':typ,'collection_match':coll,'state':r['state'],'metadata':meta})
+  out[query]=sorted(results,key=lambda x:(-x['score'],x['sha']))[:limit]
  return out
 
 def cohesive(results,limit=4):

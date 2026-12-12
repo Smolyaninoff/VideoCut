@@ -23,28 +23,38 @@ def main():
  p=argparse.ArgumentParser();p.add_argument('--root',type=Path,default=DEFAULT);sub=p.add_subparsers(dest='cmd',required=True)
  sub.add_parser('import-likes'); imp=sub.add_parser('import');imp.add_argument('file',type=Path);imp.add_argument('--metadata',type=Path,required=True)
  appr=sub.add_parser('approve');appr.add_argument('sha');appr.add_argument('--license',required=True);appr.add_argument('--evidence',required=True);appr.add_argument('--source',required=True);appr.add_argument('--reviewer',required=True)
+ prep=sub.add_parser('prepare-sheets');prep.add_argument('--sheet',type=Path,action='append',required=True);prep.add_argument('--manifest',type=Path,action='append',required=True);prep.add_argument('--output',type=Path,required=True)
+ rev=sub.add_parser('review-batch');rev.add_argument('shas',nargs='+');rev.add_argument('--reviewer',required=True)
  batch=sub.add_parser('import-folder');batch.add_argument('folder',type=Path);batch.add_argument('--manifest',type=Path,required=True);batch.add_argument('--contact',type=Path,required=True)
  apb=sub.add_parser('approve-batch');apb.add_argument('shas',nargs='+');apb.add_argument('--license',required=True);apb.add_argument('--evidence',required=True);apb.add_argument('--source',required=True);apb.add_argument('--reviewer',required=True)
  inspect=sub.add_parser('inspect');inspect.add_argument('sha')
+ for cmd in (inspect,apb,appr):
+  cmd.add_argument('--purpose',choices=('decor','object','character','large','frame'));cmd.add_argument('--slot',nargs=2,type=int);cmd.add_argument('--export',nargs=2,type=int);cmd.add_argument('--max-upscale',type=float,default=1.0)
  li=sub.add_parser('list');li.add_argument('--candidates',action='store_true')
  ind=sub.add_parser('index');ind.add_argument('--candidates',action='store_true')
- se=sub.add_parser('search');se.add_argument('--candidates',action='store_true');se.add_argument('--limit',type=int,default=10);se.add_argument('--object',action='append',required=True);se.add_argument('--min-score',type=float,default=-1)
+ se=sub.add_parser('search');se.add_argument('--candidates',action='store_true');se.add_argument('--limit',type=int,default=10);se.add_argument('--object',action='append',required=True);se.add_argument('--min-score',type=float,default=-1);se.add_argument('--hybrid',action='store_true');se.add_argument('--topic');se.add_argument('--type');se.add_argument('--collection')
  spl=sub.add_parser('split');spl.add_argument('file',type=Path);spl.add_argument('--output',type=Path,required=True);spl.add_argument('--mode',choices=('components','3x3','4x4','adaptive-3x3','adaptive-4x4'),default='components');spl.add_argument('--padding',type=int,default=4)
  a=p.parse_args()
  if a.cmd=='import-likes':return import_likes(a.root)
  if a.cmd=='import':print(json.dumps(import_asset(a.root,a.file,json.loads(a.metadata.read_text())),ensure_ascii=False));return
- if a.cmd=='approve':approve(a.root,a.sha,license_name=a.license,license_url=a.evidence,source=a.source,reviewer=a.reviewer);print('approved');return
+ if a.cmd=='approve':approve_batch(a.root,[a.sha],license_name=a.license,license_url=a.evidence,source=a.source,reviewer=a.reviewer,purpose=a.purpose,slot=a.slot,export=a.export,max_upscale=a.max_upscale);print('approved');return
+ if a.cmd=='prepare-sheets':
+  from assetlib.batch import prepare_sheets
+  print(json.dumps(prepare_sheets(a.root,a.sheet,a.manifest,a.output),ensure_ascii=False,indent=2));return
+ if a.cmd=='review-batch':
+  from assetlib.batch import review_batch
+  review_batch(a.root,a.shas,a.reviewer);print('visually reviewed',len(a.shas));return
  if a.cmd=='import-folder':
   from assetlib.batch import import_manifest,contact_sheet
   if a.contact.exists():raise FileExistsError('contact sheet already exists')
   result=import_manifest(a.root,a.folder,a.manifest);contact_sheet(a.root,result,a.contact);print(json.dumps(result,ensure_ascii=False,indent=2));return
- if a.cmd=='approve-batch':approve_batch(a.root,a.shas,license_name=a.license,license_url=a.evidence,source=a.source,reviewer=a.reviewer);print('approved',len(a.shas));return
+ if a.cmd=='approve-batch':approve_batch(a.root,a.shas,license_name=a.license,license_url=a.evidence,source=a.source,reviewer=a.reviewer,purpose=a.purpose,slot=a.slot,export=a.export,max_upscale=a.max_upscale);print('approved',len(a.shas));return
  if a.cmd=='inspect':
   db=open_catalog(a.root)
   try:
    row=db.execute('SELECT * FROM assets WHERE sha=?',(a.sha,)).fetchone()
    if row is None:raise KeyError('unknown asset')
-   print(json.dumps(inspect_file(a.root,row),indent=2))
+   print(json.dumps(inspect_file(a.root,row,purpose=a.purpose,slot=a.slot,export=a.export,max_upscale=a.max_upscale),indent=2))
   finally:db.close()
   return
  if a.cmd=='list':print(json.dumps(list_assets(a.root,a.candidates),ensure_ascii=False,indent=2));return
@@ -54,7 +64,7 @@ def main():
   if rows:vectors(rows,a.root,Backend('storage/models/clip-vit-b32'))
   print('indexed',len(rows));return
  if a.cmd=='search':
-  found=search(a.root,a.object,include_candidates=a.candidates,limit=a.limit,min_score=a.min_score);print(json.dumps({'results':found,'cohesive':cohesive(found)},ensure_ascii=False,indent=2));return
+  found=search(a.root,a.object,include_candidates=a.candidates,limit=a.limit,min_score=a.min_score,hybrid=a.hybrid,topic=a.topic,asset_type=a.type,collection=a.collection);print(json.dumps({'results':found,'cohesive':cohesive(found)},ensure_ascii=False,indent=2));return
  if a.cmd=='split':
   from assetlib.split import split_sheet
   if a.mode.startswith('adaptive-'):

@@ -35,3 +35,28 @@ def contact_sheet(root,results,output):
     im=im.convert('RGBA');im.thumbnail((180,150));x=(i%4)*200;y=(i//4)*200;sheet.paste(im,(x,y),im);draw.text((x,y+155),r['sha'][:12],fill='black')
   output.parent.mkdir(parents=True,exist_ok=True);sheet.save(output)
  finally:db.close()
+
+def review_batch(root,shas,reviewer):
+ if not shas or len(set(shas))!=len(shas) or not reviewer.strip():raise ValueError('unique assets and reviewer required')
+ db=open_catalog(root)
+ try:
+  updates=[]
+  for sha in shas:
+   row=db.execute('SELECT metadata FROM assets WHERE sha=?',(sha,)).fetchone()
+   if row is None:raise KeyError('unknown asset')
+   meta=json.loads(row['metadata']);meta['visual_review']={'status':'accepted','reviewer':reviewer};updates.append((json.dumps(meta,ensure_ascii=False),sha))
+  with db:db.executemany('UPDATE assets SET metadata=? WHERE sha=?',updates)
+ finally:db.close()
+
+def prepare_sheets(root,sheets,manifests,output):
+ from assetlib.adaptive import split
+ output=Path(output)
+ if output.exists():raise FileExistsError('output already exists')
+ if not sheets or len(sheets)!=len(manifests):raise ValueError('each sheet needs one manifest')
+ # Fail before splitting if source/manifest is absent.
+ for s,m in zip(sheets,manifests):
+  if not Path(s).is_file() or not Path(m).is_file():raise ValueError('missing sheet or manifest')
+ output.mkdir(parents=True);result=[]
+ for i,(sheet,manifest) in enumerate(zip(sheets,manifests),1):
+  target=output/f'{i:03d}';split(sheet,target,n=3);entries=import_manifest(root,target,manifest);contact_sheet(root,entries,output/f'{i:03d}_contact.png');result.append(entries)
+ (output/'import_results.json').write_text(json.dumps(result,ensure_ascii=False,indent=2));return result
