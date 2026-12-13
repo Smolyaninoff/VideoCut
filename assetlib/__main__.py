@@ -33,7 +33,9 @@ def main():
   cmd.add_argument('--purpose',choices=('decor','object','character','large','frame'));cmd.add_argument('--slot',nargs=2,type=int);cmd.add_argument('--export',nargs=2,type=int);cmd.add_argument('--max-upscale',type=float,default=1.0)
  li=sub.add_parser('list');li.add_argument('--candidates',action='store_true')
  ind=sub.add_parser('index');ind.add_argument('--candidates',action='store_true')
- se=sub.add_parser('search');se.add_argument('--candidates',action='store_true');se.add_argument('--limit',type=int,default=10);se.add_argument('--object',action='append',required=True);se.add_argument('--min-score',type=float,default=-1);se.add_argument('--hybrid',action='store_true');se.add_argument('--topic');se.add_argument('--type');se.add_argument('--collection')
+ se=sub.add_parser('search');se.add_argument('--candidates',action='store_true');se.add_argument('--limit',type=int,default=10);se.add_argument('--object',action='append',required=True);se.add_argument('--min-score',type=float,default=-1);se.add_argument('--hybrid',action='store_true');se.add_argument('--topic');se.add_argument('--type');se.add_argument('--collection');se.add_argument('--letter');se.add_argument('--alphabet',choices=('cyrillic','latin'),default='cyrillic')
+ letters=sub.add_parser('letters');letters.add_argument('letter');letters.add_argument('--alphabet',choices=('cyrillic','latin'),default='cyrillic');letters.add_argument('--case',choices=('upper','lower'));letters.add_argument('--candidates',action='store_true');letters.add_argument('--font',type=Path)
+ update=sub.add_parser('update-metadata');update.add_argument('sha');update.add_argument('--patch',type=Path,required=True);update.add_argument('--context',type=int,default=0)
  spl=sub.add_parser('split');spl.add_argument('file',type=Path);spl.add_argument('--output',type=Path,required=True);spl.add_argument('--mode',choices=('components','3x3','4x4','adaptive-3x3','adaptive-4x4'),default='components');spl.add_argument('--padding',type=int,default=4)
  a=p.parse_args()
  if a.cmd=='import-likes':return import_likes(a.root)
@@ -61,6 +63,12 @@ def main():
    print(json.dumps(inspect_file(a.root,row,purpose=a.purpose,slot=a.slot,export=a.export,max_upscale=a.max_upscale),indent=2))
   finally:db.close()
   return
+ if a.cmd=='letters':
+  from assetlib.education import letter_assets,fallback
+  found=letter_assets(a.root,a.letter,a.alphabet,a.case,a.candidates);print(json.dumps({'results':found,'fallback':fallback(a.letter,a.alphabet,a.case or 'upper',a.font) if not found else None},ensure_ascii=False,indent=2));return
+ if a.cmd=='update-metadata':
+  from assetlib.education import update_metadata
+  update_metadata(a.root,a.sha,json.loads(a.patch.read_text()),context_index=a.context);print('metadata updated');return
  if a.cmd=='list':print(json.dumps(list_assets(a.root,a.candidates),ensure_ascii=False,indent=2));return
  if a.cmd=='index':
   from experiments.clip_ranking import Backend
@@ -68,7 +76,7 @@ def main():
   if rows:vectors(rows,a.root,Backend('storage/models/clip-vit-b32'))
   print('indexed',len(rows));return
  if a.cmd=='search':
-  found=search(a.root,a.object,include_candidates=a.candidates,limit=a.limit,min_score=a.min_score,hybrid=a.hybrid,topic=a.topic,asset_type=a.type,collection=a.collection);print(json.dumps({'results':found,'cohesive':cohesive(found)},ensure_ascii=False,indent=2));return
+  found=search(a.root,a.object,include_candidates=a.candidates,limit=a.limit,min_score=a.min_score,hybrid=a.hybrid,topic=a.topic,asset_type=a.type,collection=a.collection,letter=a.letter,alphabet=a.alphabet);print(json.dumps({'results':found,'cohesive':cohesive(found)},ensure_ascii=False,indent=2));return
  if a.cmd=='split':
   from assetlib.split import split_sheet
   if a.mode.startswith('adaptive-'):

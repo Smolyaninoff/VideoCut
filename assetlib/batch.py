@@ -26,10 +26,14 @@ def import_manifest(root,directory,manifest):
   if relative.name!=name or relative.suffix.lower()!='.png' or name in names:raise ValueError('each item must name a unique PNG file')
   names.add(name);path=(directory/relative).resolve()
   if not path.is_relative_to(directory) or not path.is_file():raise ValueError('file missing or outside input directory')
-  if not isinstance(item.get('name'),str) or not item['name'].strip() or not isinstance(item.get('tags'),list) or not all(isinstance(x,str) for x in item['tags']):raise ValueError('name and tags required')
+  name=item.get('name') or item.get('name_ru') or item.get('name_en');tags=item.get('tags',[])
+  if not isinstance(name,str) or not name.strip() or not isinstance(tags,list) or not all(isinstance(x,str) for x in tags):raise ValueError('name and tags invalid')
  # Validate complete manifest before mutation.
  for item in items:
-  meta={**common,'name':item['name'],'asset_type':item.get('type','illustration'),'objects':item['tags'],'topics':item.get('topics',[]),'provenance_type':common.get('provenance_type','unspecified')}
+  meta={**common,'name':item.get('name') or item.get('name_ru') or item.get('name_en'),'asset_type':item.get('type','illustration'),'objects':item.get('tags',[]),'topics':item.get('topics',[]),'provenance_type':common.get('provenance_type','unspecified')}
+  for field in ('asset_type','alphabet','letter','letter_case','initial_letter','contained_letters','educational_tags','name_ru','name_en'):
+   if field in item:meta[field]=item[field]
+   elif field in common:meta[field]=common[field]
   result=import_asset(root,directory/item['file'],meta);results.append({'file':item['file'],**result})
  return results
 

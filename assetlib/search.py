@@ -40,10 +40,13 @@ def vectors(rows,root,backend,cache=CACHE,batch_size=4):
   all_vectors.append(cache_vectors(cache,keys,compute))
  return np.concatenate(all_vectors) if all_vectors else np.empty((0,512),dtype=np.float32)
 
-def search(root,queries,*,include_candidates=False,limit=10,backend=None,cache=CACHE,min_score=-1,hybrid=False,topic=None,asset_type=None,collection=None):
+def search(root,queries,*,include_candidates=False,limit=10,backend=None,cache=CACHE,min_score=-1,hybrid=False,topic=None,asset_type=None,collection=None,letter=None,alphabet='cyrillic'):
  if not -1<=min_score<=1:raise ValueError('min_score must be between -1 and 1')
  if not queries or any(not x.strip() for x in queries):raise ValueError('at least one nonempty query required')
+ from assetlib.education import is_letter_image,object_matches,validate_letter
+ if letter is not None:validate_letter(letter,alphabet)
  rows=list_assets(root,include_candidates)
+ rows=[r for r in rows if not is_letter_image(json.loads(r['metadata'])) and (letter is None or object_matches(json.loads(r['metadata']),letter,alphabet))]
  if not rows:return {q:[] for q in queries}
  backend=backend or Backend('storage/models/clip-vit-b32'); vec=vectors(rows,root,backend,cache)
  texts=cache_vectors(cache,['text|'+REVISION+'|'+q for q in queries],lambda idx:backend.texts([queries[i] for i in idx]))
@@ -58,8 +61,8 @@ def search(root,queries,*,include_candidates=False,limit=10,backend=None,cache=C
     return set(re.findall(r'[^\W_]+',str(v or '').casefold()))
    def match(needle,values):
     q=tokens(needle);return len(q & tokens(values))/len(q) if q else 0
-   obj=max((match(query,[str(c.get('name',''))]+list(c.get('objects',[]))) for c in contexts),default=0)
-   theme=max((match(topic,c.get('topics',[])) for c in contexts),default=0)
+   obj=max((match(query,[str(c.get('name','')),str(c.get('name_ru','')),str(c.get('name_en',''))]+list(c.get('objects',[]) or [])+list(c.get('educational_tags',[]) or [])) for c in contexts),default=0)
+   theme=max((match(topic,list(c.get('topics',[]) or [])+list(c.get('educational_tags',[]) or [])) for c in contexts),default=0)
    typ=float(bool(asset_type) and any(str(c.get('asset_type','')).casefold()==asset_type.casefold() for c in contexts))
    coll=float(bool(collection) and any(str(c.get('collection','')).casefold()==collection.casefold() for c in contexts))
    score=(.55*((float(scores[i])+1)/2)+.25*obj+.1*theme+.05*typ+.05*coll) if hybrid else float(scores[i])

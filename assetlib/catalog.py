@@ -44,6 +44,8 @@ def fingerprint(im):
 
 def import_asset(root,path,metadata):
  root=Path(root);path=Path(path);metadata=dict(metadata)
+ from assetlib.education import validate_metadata
+ validate_metadata(metadata)
  collection=metadata.get('collection')
  if isinstance(collection,str) and collection.strip().lower() in ('pixabay','clipart','clipart.free','openverse','openclipart','wikimedia'):
   metadata['provider_category']=collection;metadata['collection']='unknown'
