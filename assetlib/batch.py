@@ -5,7 +5,7 @@ from pathlib import Path
 from PIL import Image,ImageDraw
 from assetlib.catalog import import_asset,open_catalog
 
-def import_manifest(root,directory,manifest):
+def import_manifest(root,directory,manifest,*,detect_near=True):
  directory=Path(directory).resolve();data=json.loads(Path(manifest).read_text());common=data.get('set',{});items=data['items'];results=[]
  review_path=directory/'review.json'
  if review_path.exists():
@@ -34,7 +34,7 @@ def import_manifest(root,directory,manifest):
   for field in ('asset_type','alphabet','letter','letter_case','initial_letter','contained_letters','educational_tags','name_ru','name_en'):
    if field in item:meta[field]=item[field]
    elif field in common:meta[field]=common[field]
-  result=import_asset(root,directory/item['file'],meta);results.append({'file':item['file'],**result})
+  result=import_asset(root,directory/item['file'],meta,detect_near=detect_near);results.append({'file':item['file'],**result})
  return results
 
 def contact_sheet(root,results,output):

@@ -42,7 +42,7 @@ def preview(data,suffix):
 def fingerprint(im):
  a=np.asarray(im.resize((32,32)).convert('RGB'),dtype=np.int16);g=np.asarray(im.convert('L').resize((9,8)));h=sum(int(v)<<i for i,v in enumerate((g[:,1:]>g[:,:-1]).flat));return a,h
 
-def import_asset(root,path,metadata):
+def import_asset(root,path,metadata,*,detect_near=True):
  root=Path(root);path=Path(path);metadata=dict(metadata)
  from assetlib.education import validate_metadata
  validate_metadata(metadata)
@@ -64,7 +64,7 @@ def import_asset(root,path,metadata):
    if metadata and metadata not in contexts: contexts.append(metadata);db.execute('UPDATE assets SET metadata=? WHERE sha=?',(json.dumps(meta,ensure_ascii=False),sha));db.commit()
    return {'status':'exact_duplicate','sha':sha}
   pixels,hsh=fingerprint(im)
-  for row in db.execute('SELECT sha,filename FROM assets'):
+  for row in (db.execute('SELECT sha,filename FROM assets') if detect_near else []):
    other=root/'blobs'/row['filename']; oi,*_=preview(other.read_bytes(),other.suffix);op,oh=fingerprint(oi)
    if (hsh^oh).bit_count()<=4 and np.mean(np.abs(pixels-op))<4: return {'status':'near_duplicate','sha':sha,'duplicate_of':row['sha']}
   ext='.svg' if fmt=='SVG' else '.'+fmt.lower();name=sha+ext;dest=root/'blobs'/name

@@ -36,7 +36,7 @@ def letter_assets(root,letter,alphabet='cyrillic',letter_case=None,include_candi
   meta=json.loads(row['metadata'])
   for c in contexts(meta):
    if str(c.get('asset_type','')).casefold() not in ('letter','letter_image'):continue
-   if has_letter(c,'letter',alphabet,target) and (letter_case is None or c.get('letter_case')==letter_case):
+   if has_letter(c,'letter',alphabet,target) and (letter_case is None or c.get('letter_case') in (letter_case,'both')):
     result.append({'sha':row['sha'],'state':row['state'],'metadata':meta});break
  return sorted(result,key=lambda r:r['sha'])
 
@@ -64,7 +64,7 @@ def validate_metadata(meta):
   for field in ('letter','initial_letter'):
    if meta.get(field):validate_letter(meta[field],alphabet)
   for letter in meta.get('contained_letters',[]):validate_letter(letter,alphabet)
- if meta.get('letter_case') not in (None,'upper','lower'):raise ValueError('invalid letter_case')
+ if meta.get('letter_case') not in (None,'upper','lower','both'):raise ValueError('invalid letter_case')
 
 def update_metadata(root,sha,patch,context_index=0):
  if not isinstance(patch,dict) or not patch or any(k not in FIELDS for k in patch):raise ValueError('unsupported metadata fields')

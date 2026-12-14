@@ -62,3 +62,18 @@ class Tests(unittest.TestCase):
  def test_manifest_individual_fields(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);Image.new('RGBA',(20,20),'red').save(d/'a.png');m=d/'m.json';m.write_text(json.dumps({'set':{'source':'owner','collection':'letters','style':'drawn','alphabet':'cyrillic'},'items':[{'file':'a.png','name':'буква Ё','tags':['ё'],'asset_type':'letter','letter':'Ё','letter_case':'upper','name_ru':'Ё'}]}));r=import_manifest(d/'lib',d,m);self.assertEqual(len(letter_assets(d/'lib','Ё',include_candidates=True)),1);self.assertEqual(letter_assets(d/'lib','Е',include_candidates=True),[])
+
+class BothCasesTests(unittest.TestCase):
+ def test_both_is_found_for_either_case_without_changing_old_semantics(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d)/'a.png';Image.new('RGBA',(30,30),'red').save(p);root=Path(d)/'lib'
+   import_asset(root,p,{'asset_type':'letter','alphabet':'cyrillic','letter':'Ё','letter_case':'both'})
+   self.assertEqual(len(letter_assets(root,'Ё',letter_case='upper',include_candidates=True)),1)
+   self.assertEqual(len(letter_assets(root,'Ё',letter_case='lower',include_candidates=True)),1)
+   self.assertEqual(letter_assets(root,'Е',letter_case='lower',include_candidates=True),[])
+
+class NearVersionTests(unittest.TestCase):
+ def test_explicit_version_preserves_similar_but_deduplicates_exact(self):
+  with tempfile.TemporaryDirectory() as d:
+   d=Path(d);a=d/'a.png';b=d/'b.png';Image.new('RGB',(16,16),(100,0,0)).save(a);Image.new('RGB',(16,16),(101,0,0)).save(b);root=d/'lib'
+   import_asset(root,a,{});self.assertEqual(import_asset(root,b,{},detect_near=False)['status'],'imported');self.assertEqual(import_asset(root,b,{},detect_near=False)['status'],'exact_duplicate')
